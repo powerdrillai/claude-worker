@@ -98,10 +98,15 @@ export async function doJob({ config, job, storage, queue, alert, signal }) {
   // Progress is not worth losing the work for, so a short database outage is let pass
   const report = (change) => queue.report(job, change).catch(() => queue.report(job, change)).catch(() => {})
   let spent = 0
+  const counted = new Map()
   async function turn(stage, options) {
     const left = task.make.budget_usd - spent
     if (left < 0.02) throw new JobError('too_expensive', { detail: `The budget of $${task.make.budget_usd} is used up` })
     const r = await runClaude({ config, dir, signal, budgetUsd: left, ...options })
+    // A resumed run reports the whole conversation so far: count only what is new
+    const before = counted.get(options.resume), total = { ...r.usage }
+    if (before) for (const k of ['costUsd', 'input', 'output', 'cacheRead', 'cacheWrite']) r.usage[k] = Math.max(0, total[k] - before[k])
+    if (r.sessionId) counted.set(r.sessionId, total)
     spent += r.usage.costUsd
     await report({ usage: { stage, ...r.usage } })
     signal.throwIfAborted()
@@ -164,6 +169,7 @@ export async function doJob({ config, job, storage, queue, alert, signal }) {
     }
 
     // Code 0: good. Code 1 with text: Claude gets the text and fixes it. Anything else: the check itself broke.
+    let unfinished = false
     for (let round = 1; task.check; round++) {
       await report({ stage: 'checking' })
       const r = await command('check', { ROUND: String(round) })
@@ -174,7 +180,14 @@ export async function doJob({ config, job, storage, queue, alert, signal }) {
         if (!task.check.required) break
         throw new JobError('check_failed', { detail: `Still wrong after ${task.check.rounds} rounds: ${faults.slice(0, 500)}`, retry: true })
       }
-      await make({ prompt: `${task.check.prompt}\n\n${faults}`, resume: first.sessionId })
+      try {
+        await make({ prompt: `${task.check.prompt}\n\n${faults}`, resume: first.sessionId })
+      } catch (e) {
+        // Out of money while polishing: what is there may still be good enough, unless the check must pass
+        if (e.code !== 'too_expensive' || task.check.required) throw e
+        unfinished = true
+        break
+      }
     }
 
     // Before the build, while words are still words and not pixels
@@ -182,7 +195,8 @@ export async function doJob({ config, job, storage, queue, alert, signal }) {
     if (task.build) {
       await report({ stage: 'building' })
       const r = await command('build')
-      if (r.code !== 0) throw r.failed()
+      // Not tried again when the money ran out halfway through a change: that would only cost the same once more
+      if (r.code !== 0) throw unfinished ? new JobError('too_expensive', { detail: 'The budget ran out during a fix, and the result cannot be built' }) : r.failed()
       await guard(await mentions(dir))
     }
 

@@ -124,11 +124,21 @@ test('faults found by the check go back to Claude; a result that stays wrong is 
   const s = settings()
   const once = await add(s, { id: 1, make: 'wrong once' }), always = await add(s, { id: 2, make: 'always wrong' })
   await start(s)
-  assert.equal((await closed(once)).status, 'succeeded')
+  const fixed = await closed(once)
+  assert.deepEqual([fixed.status, fixed.cost.toFixed(2)], ['succeeded', '0.30']) // screening, making, one fix: each counted once
   const fix = s.log().find((r) => r.id === 1 && r.args.includes('--resume'))
   assert.match(fix.stdin, /must start with a title/)
   const job = await closed(always)
   assert.deepEqual([job.status, job.error_code, job.result], ['failed', 'check_failed', null])
+})
+
+test('when the budget ends during a fix, the result is kept only if the check may fail', async () => {
+  const strict = settings(), relaxed = settings(), broken = settings()
+  const edit = (s, change) => { const f = path.join(s.home, 'tasks/brief/task.yaml'); fs.writeFileSync(f, change(fs.readFileSync(f, 'utf8'))) }
+  edit(relaxed, (y) => y.replace('  rounds: 2', '  rounds: 2\n  required: false'))
+  edit(broken, (y) => y.replace('  rounds: 2', '  rounds: 2\n  required: false\nbuild:\n  command: [node, "-e", "process.exit(3)"]'))
+  const ends = await Promise.all([strict, relaxed, broken].map(async (s) => { const id = await add(s, { make: 'poor' }); await start(s); return closed(id) }))
+  assert.deepEqual(ends.map((j) => [j.status, j.error_code, j.attempts]), [['failed', 'too_expensive', 1], ['succeeded', null, 1], ['failed', 'too_expensive', 1]])
 })
 
 test('Claude may decline, a link is not a result, and the account of this computer never leaves it', async () => {
