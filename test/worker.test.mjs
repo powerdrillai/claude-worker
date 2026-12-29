@@ -229,6 +229,29 @@ test('an operator can pause a computer, and the pause survives a restart', async
   assert.equal((await closed(id)).status, 'succeeded')
 })
 
+test('an operator changes how many jobs run at the same time, without a restart', async () => {
+  const s = settings({ name: 'wide' })
+  const first = await start(s)
+  const row = async () => (await admin`select id, active, capacity, wanted_capacity from claude_worker.workers where name = 'wide' order by started_at desc limit 1`)[0]
+  const want = (n) => admin`update claude_worker.workers set wanted_capacity = ${n} where name = 'wide'`
+  assert.equal((await row()).capacity, 1)
+  const ids = [await add(s, { make: 'slow' }), await add(s, { make: 'slow' }), await add(s, { make: 'slow' })]
+  await until('one job', async () => (await row()).active === 1)
+  await want(2)
+  await until('two jobs', async () => { const r = await row(); assert.ok(r.active <= 2); return r.active === 2 && r.capacity === 2 })
+  await want(1)
+  await until('the lower number', async () => (await row()).capacity === 1)
+  assert.equal((await admin`select count(*)::int as n from claude_worker.jobs where owner = ${s.owner} and status = 'running'`)[0].n, 2, 'jobs in progress go on')
+  await want(3)
+  await until('the higher number', async () => (await row()).capacity === 3)
+  await first.stop()
+  const second = await start(s)
+  assert.deepEqual({ ...(await row()), active: 0 }, { id: second.id, active: 0, capacity: 3, wanted_capacity: 3 }, 'kept over a restart')
+  await want(null)
+  await until('the settings again', async () => (await row()).capacity === 1)
+  await admin`update claude_worker.jobs set status = 'canceled' where id = any(${ids})`
+})
+
 test('no new jobs once the daily budget is used up', async () => {
   const s = settings({ name: 'poor' })
   fs.writeFileSync(`${s.home}/config.yaml`, fs.readFileSync(`${s.home}/config.yaml`, 'utf8').replace('daily_budget_usd: 1000', 'daily_budget_usd: 0'))

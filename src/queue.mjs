@@ -53,26 +53,26 @@ export function openQueue(config, workerId) {
     async spentToday() {
       return (await sql`select coalesce(sum(cost_usd), 0)::float8 as usd from ${jobs} where updated_at > now() - interval '1 day'`)[0].usd
     },
-    /** A pause set by an operator survives a restart. */
+    /** A pause and a number of jobs set by an operator survive a restart. */
     async register() {
-      await sql`insert into ${workers} (id, name, version, tasks, status, capacity, paused)
-        values (${workerId}, ${config.name}, ${VERSION}, ${tasks}, 'running', ${config.concurrency},
-          coalesce((select paused from ${workers} where name = ${config.name} order by heartbeat_at desc limit 1), false))`
+      await sql`insert into ${workers} (id, name, version, tasks, status, capacity, wanted_capacity, paused)
+        select ${workerId}, ${config.name}, ${VERSION}, ${tasks}, 'running', coalesce(last.wanted_capacity, ${config.concurrency}::int), last.wanted_capacity, coalesce(last.paused, false)
+        from (select 1) as one left join (select paused, wanted_capacity from ${workers} where name = ${config.name} order by heartbeat_at desc limit 1) as last on true`
     },
     /** Forgets earlier starts of this computer, and computers not seen for a week. */
     async tidy() {
       await sql`delete from ${workers} where id <> ${workerId} and (name = ${config.name} or heartbeat_at < now() - interval '7 days')
         and (status = 'stopped' or heartbeat_at < now() - interval '90 seconds')`
     },
-    /** Says how the worker is, and learns whether an operator paused it. */
+    /** Says how the worker is, and learns what an operator has set: a pause, and how many jobs at the same time. */
     async beat({ status, active, note, freeDiskGb, lastError, polledAgoMs }) {
       const [row] = await sql`insert into ${workers} as w (id, name, version, tasks, status, active, capacity, note, free_disk_gb, last_error, last_error_at, polled_at)
         values (${workerId}, ${config.name}, ${VERSION}, ${tasks}, ${status}, ${active}, ${config.concurrency}, ${note}, ${freeDiskGb}, ${lastError}, ${lastError ? sql`now()` : null},
           ${polledAgoMs === null ? null : sql`now() - ${polledAgoMs} * interval '1 millisecond'`})
-        on conflict (id) do update set status = excluded.status, active = excluded.active, note = excluded.note, free_disk_gb = excluded.free_disk_gb, heartbeat_at = now(),
+        on conflict (id) do update set status = excluded.status, active = excluded.active, capacity = coalesce(w.wanted_capacity, excluded.capacity), note = excluded.note, free_disk_gb = excluded.free_disk_gb, heartbeat_at = now(),
           last_error = coalesce(excluded.last_error, w.last_error), last_error_at = coalesce(excluded.last_error_at, w.last_error_at), polled_at = coalesce(excluded.polled_at, w.polled_at)
-        returning paused`
-      return row.paused
+        returning paused, capacity`
+      return row
     },
     close: () => sql.end({ timeout: 5 }),
   }

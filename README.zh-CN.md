@@ -93,6 +93,9 @@ where updated_at > now() - interval '1 day' group by status;
 
 -- 暂停一台电脑：做完手上的，不再接新的，重启后仍然有效
 update claude_worker.workers set paused = true where name = 'studio-mac';
+
+-- 同时做 2 个任务，不用重启。设为 null 则恢复成 config.yaml 里的 concurrency
+update claude_worker.workers set wanted_capacity = 2 where name = 'studio-mac';
 ```
 
 `note` 说明 worker 为什么不接任务：被暂停、预算用完、磁盘快满、Claude 掉线。`claude-worker status` 以 JSON 输出同样的信息，[`loop.md`](loop.md) 是可以让 agent 定时执行的巡检步骤。

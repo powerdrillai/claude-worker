@@ -41,7 +41,7 @@ create table if not exists claude_worker.workers (
   status text not null check (status in ('running', 'stopping', 'stopped')),
   paused boolean not null default false,     -- set it to true and the worker takes no new jobs
   active int not null default 0,
-  capacity int not null,
+  capacity int not null,                     -- how many jobs it does at the same time
   note text,                                 -- why it takes no jobs right now, or null
   free_disk_gb int,
   last_error text,
@@ -50,4 +50,7 @@ create table if not exists claude_worker.workers (
   polled_at timestamptz,                     -- last time it looked for jobs
   heartbeat_at timestamptz not null default now()  -- every 20 seconds; older than 90 seconds means offline
 );
+-- Set it, and the worker does this many jobs at the same time instead of the number in its settings, within 20 seconds and
+-- without a restart. Jobs beyond a lower number are finished. Null: back to the settings.
+alter table claude_worker.workers add column if not exists wanted_capacity int check (wanted_capacity between 1 and 16);
 create index if not exists workers_name_idx on claude_worker.workers (name);

@@ -104,6 +104,9 @@ where updated_at > now() - interval '1 day' group by status;
 
 -- Pause a computer: it finishes what it has and takes nothing new, even after a restart
 update claude_worker.workers set paused = true where name = 'studio-mac';
+
+-- Two jobs at the same time, without a restart. Null: back to `concurrency` in config.yaml
+update claude_worker.workers set wanted_capacity = 2 where name = 'studio-mac';
 ```
 
 `note` says why a worker takes no jobs: paused, budget used up, disk almost full, or Claude signed out. `claude-worker status` prints the same as JSON, and [`loop.md`](loop.md) is a patrol that an agent can run on a schedule.

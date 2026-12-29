@@ -1,6 +1,6 @@
 {
   "name": "claude-worker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Takes jobs from a Postgres table, checks them, has Claude Code do them in a closed folder, and stores the results.",
   "private": true,
   "type": "module",

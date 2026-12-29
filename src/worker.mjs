@@ -23,7 +23,7 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
   const storage = openStorage(config.storage)
   const alert = openAlerts(config, log)
   const running = new Map()
-  let stopping = false, paused = false, trouble = null, note = null, polledAt = 0, lastError = null, downSince = 0, freeDiskGb = null
+  let stopping = false, paused = false, capacity = config.concurrency, trouble = null, note = null, polledAt = 0, lastError = null, downSince = 0, freeDiskGb = null
   let wake = () => {}
   const nextLook = () => new Promise((r) => { const t = setTimeout(r, pollMs); wake = () => { clearTimeout(t); r() } })
   const remember = (text) => { lastError = text.slice(0, 500) }
@@ -98,12 +98,14 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
     const disk = await fs.statfs(config.work_dir)
     freeDiskGb = Math.floor((disk.bavail * disk.bsize) / 1e9)
     const error = lastError
-    paused = await queue.beat({ status, active: running.size, note, freeDiskGb, lastError: error, polledAgoMs: polledAt ? Date.now() - polledAt : null })
+    const set = await queue.beat({ status, active: running.size, note, freeDiskGb, lastError: error, polledAgoMs: polledAt ? Date.now() - polledAt : null })
+    if (set.capacity !== capacity) log(`from now on ${set.capacity} at a time`)
+    ;({ paused, capacity } = set)
     if (lastError === error) lastError = null
   }
 
   async function takeJobs() {
-    while (!stopping && running.size < config.concurrency) {
+    while (!stopping && running.size < capacity) {
       note = await reasonToWait()
       const job = note ? null : await queue.claim()
       polledAt = Date.now()
@@ -123,7 +125,7 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
   await queue.register()
   await queue.tidy()
   await beat()
-  log(`worker ${id}: ${config.concurrency} at a time, tasks ${[...config.tasks.keys()].join(', ')}, ${config.claude.api_key ? 'API key' : 'Claude sign-in'}`)
+  log(`worker ${id}: ${capacity} at a time, tasks ${[...config.tasks.keys()].join(', ')}, ${config.claude.api_key ? 'API key' : 'Claude sign-in'}`)
 
   const loop = (async () => {
     let lastBeat = Date.now()

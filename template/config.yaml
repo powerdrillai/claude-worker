@@ -3,7 +3,7 @@
 # How this computer is called in the workers table. Default: its host name.
 # name: studio-mac
 
-# How many jobs at the same time
+# How many jobs at the same time. The column wanted_capacity in the workers table goes before this
 concurrency: 1
 
 # Folders in tasks/. Jobs for other tasks are left to other workers.
