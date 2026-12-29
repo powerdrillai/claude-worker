@@ -2,9 +2,11 @@
  * One headless Claude Code run inside a job folder.
  *
  * Jobs are written by strangers, so the run gets nothing it could misuse: --restricted keeps the file tools inside the job
- * folder and ignores this computer's settings, MCP servers are off, and the environment holds no secret but the API key.
+ * folder and ignores this computer's settings, MCP servers are off, the environment holds no secret but the API key, and the
+ * account's email address is kept from it (account.mjs).
  */
 import { spawn } from 'node:child_process'
+import { privateHome } from './account.mjs'
 
 /** Something is wrong with this computer or its Claude account, not with the job. */
 export class WorkerTrouble extends Error {}
@@ -18,8 +20,8 @@ export function runClaude({ config, dir, system, prompt, content, schema, tools,
     '--output-format', 'stream-json', '--verbose', ...(resume ? ['--resume', resume] : []),
     ...(content ? ['--input-format', 'stream-json'] : []), ...(schema ? ['--json-schema', JSON.stringify(schema)] : []),
   ]
-  const env = Object.fromEntries(['HOME', 'PATH', 'USER', 'TMPDIR'].map((k) => [k, process.env[k]]).filter(([, v]) => v))
-  env.LANG = 'en_US.UTF-8'
+  const env = Object.fromEntries(['PATH', 'USER', 'TMPDIR'].map((k) => [k, process.env[k]]).filter(([, v]) => v))
+  Object.assign(env, { LANG: 'en_US.UTF-8' }, privateHome(config))
   if (config.claude.api_key) env.ANTHROPIC_API_KEY = config.claude.api_key
 
   return new Promise((resolve, reject) => {

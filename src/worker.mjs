@@ -4,30 +4,18 @@
  * Any number of workers may run on any number of computers: rows are claimed with SKIP LOCKED and held by a lease that is
  * renewed while the work goes on, so a job left by a crashed or sleeping computer is picked up again once its lease runs out.
  */
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { promisify } from 'node:util'
 import { openAlerts } from './alert.mjs'
 import { WorkerTrouble } from './claude.mjs'
 import { doJob, eraseLeftovers, JobError, SORRY } from './job.mjs'
 import { openQueue } from './queue.mjs'
 import { openStorage } from './storage.mjs'
 
-const run = promisify(execFile)
 const pause = (ms) => new Promise((r) => setTimeout(r, ms))
 export const log = (...a) => console.log(new Date().toISOString(), ...a)
-
-/** The email of the signed-in Claude account. Claude Code tells it to every run, so results are searched for it. */
-export async function accountWords(config) {
-  if (config.claude.api_key) return []
-  const { stdout } = await run(config.claude.command, ['auth', 'status'], { timeout: 30_000 }).catch((e) => e)
-  try {
-    const { email } = JSON.parse(stdout)
-    return email ? [email.toLowerCase()] : []
-  } catch { return [] }
-}
 
 export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, renewMs = 45_000, troubleMs = 10 * 60_000 } = {}) {
   const id = `${config.name}/${randomBytes(4).toString('hex')}`
@@ -77,7 +65,7 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
     }, renewMs)
     log(`[${job.id}] ${job.task}, attempt ${job.attempts}`)
     try {
-      const result = await doJob({ config, job, storage, queue, alert, signal: abort.signal, secrets })
+      const result = await doJob({ config, job, storage, queue, alert, signal: abort.signal })
       if (await keepTrying(job, () => queue.finish(job, { status: 'succeeded', result }))) return log(`[${job.id}] done in ${Math.round((Date.now() - started) / 1000)}s, ${result.files.length} files`)
       await Promise.allSettled(result.files.map((f) => storage.remove(f.key)))
       log(`[${job.id}] canceled or taken over; its files were removed`)
@@ -132,7 +120,6 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
 
   await fs.mkdir(path.join(config.work_dir, 'jobs'), { recursive: true, mode: 0o700 })
   await eraseLeftovers(config)
-  const secrets = await accountWords(config)
   await queue.register()
   await queue.tidy()
   await beat()

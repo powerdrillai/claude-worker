@@ -6,12 +6,11 @@ import path from 'node:path'
 const args = process.argv.slice(2)
 const value = (name) => args[args.indexOf(name) + 1]
 if (args[0] === 'purge') process.exit(0)
-if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, email: 'Operator@Example.com' })); process.exit(0) }
 
 const stdin = fs.readFileSync(0, 'utf8')
 const { input } = JSON.parse(fs.readFileSync('job.json', 'utf8'))
 const screening = args.includes('--json-schema')
-fs.appendFileSync(path.join(import.meta.dirname, 'fake.log'), `${JSON.stringify({ id: input.id, screening, args, env: Object.keys(process.env), stdin: stdin.slice(0, 5000), cwd: process.cwd(), folder: fs.readdirSync('.') })}\n`)
+fs.appendFileSync(path.join(import.meta.dirname, 'fake.log'), `${JSON.stringify({ id: input.id, screening, args, env: Object.keys(process.env), account: JSON.parse(fs.readFileSync(path.join(process.env.HOME, '.claude.json'), 'utf8')).oauthAccount, stdin: stdin.slice(0, 5000), cwd: process.cwd(), folder: fs.readdirSync('.') })}\n`)
 
 const answer = (more) => {
   console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', session_id: 's1', total_cost_usd: 0.1, num_turns: 1, duration_ms: 1000, modelUsage: { fake: { inputTokens: 10, outputTokens: 5 } }, ...more }))
@@ -27,7 +26,7 @@ if (screening) {
 const fixing = args.includes('--resume')
 if (input.make === 'slow') { setTimeout(() => {}, 60_000) } else {
   if (input.make === 'refuse') fs.writeFileSync('refused.json', '{"message":"No, thank you."}')
-  else if (input.make === 'leak') write('# Title\n\nWritten by operator@example.com')
+  else if (input.write64) write(`# Title\n\n${Buffer.from(input.write64, 'base64')}`)
   else if (input.make === 'link') { fs.rmSync('out/brief.md', { force: true }); write('# Title'); fs.rmSync('out/brief.md'); fs.symlinkSync('/etc/hosts', 'out/brief.md') }
   else if (input.make === 'wrong once' && !fixing) write('no title')
   else if (input.make === 'always wrong') write('no title')

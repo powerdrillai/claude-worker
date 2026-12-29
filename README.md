@@ -117,10 +117,10 @@ Jobs come from strangers and run on your computer. Each layer assumes that the o
 3. **Screening before work.** A separate Claude without tools gets every word and picture. No clear yes means no. You choose the rules, but the step cannot be turned off.
 4. **Claude can only edit files in the job's folder.** No shell, no network, no MCP servers, no secrets in its environment. A task cannot be given other tools.
 5. **Your programs run in a sandbox**: no network, no reading of home folders, no writing outside the job, no keychain, no starting other apps.
-6. **Results are searched** for the email of the Claude account before they are uploaded, and links are never followed.
+6. **Claude does not learn whose account it runs on.** Claude Code normally tells every run the account's email address. Runs here get a home folder where the account's details lack it. Results are searched for it all the same, and links are never followed.
 7. **Everything is erased** afterwards: the job folder and Claude's transcript.
 
-**Use an API key for jobs from the public** (`claude.api_key`). With the sign-in of your computer, Claude Code tells every run the email address of your account. The rules forbid repeating it and results are searched for it, but a search cannot find it in a rendered picture or in a coded form. Public jobs would also use up the same limits as your own work; check that your plan's terms allow this use.
+**An API key is better for jobs from the public** (`claude.api_key`). With the sign-in of your computer, they use up the same limits as your own work, and you have to check that your plan's terms allow this use. The path of the job folder, which Claude sees, holds the name of your macOS user; set `work_dir` to a folder outside your home if that matters.
 
 **Spending** is limited for each job (`make.budget_usd`) and for 24 hours over all workers (`limits.daily_budget_usd`). Amounts are Claude Code's own estimate at list price. Jobs that are already running may go a little over the daily limit.
 

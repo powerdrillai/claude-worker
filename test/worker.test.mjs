@@ -52,6 +52,9 @@ const closed = (id) => until('the job to end', async () => { const j = await rea
 const stored = (s) => { const dir = path.join(s.home, 'files'); return fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name) : [] }
 
 before(async () => {
+  fs.mkdirSync(`${root}/user/.claude`, { recursive: true })
+  fs.writeFileSync(`${root}/user/.claude.json`, JSON.stringify({ oauthAccount: { accountUuid: 'u1', emailAddress: 'Operator@example.com', fullName: 'Olga Operator' } }))
+  process.env.HOME = `${root}/user`
   port = await freePort()
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('PG'))), LC_ALL: 'C' }
   execFileSync('initdb', ['-D', `${root}/db`, '-U', 'admin', '--auth=trust', '-N'], { env, stdio: 'ignore' })
@@ -91,7 +94,9 @@ test('a job is screened, made, checked and stored, and leaves nothing behind', a
   assert.equal(make.args[make.args.indexOf('--tools') + 1], 'Read,Write,Edit,Glob,Grep')
   for (const run of [check, make]) {
     for (const flag of ['--restricted', '--strict-mcp-config', '--disable-slash-commands', '--permission-mode', '--permission-prompts']) assert.ok(run.args.includes(flag), flag)
-    assert.deepEqual(run.env.filter((k) => !['HOME', 'PATH', 'USER', 'TMPDIR', 'LANG'].includes(k) && !k.startsWith('__CF')), [])
+    assert.deepEqual(run.env.filter((k) => !['HOME', 'PATH', 'USER', 'TMPDIR', 'LANG', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'].includes(k) && !k.startsWith('__CF')), [])
+    assert.equal(run.account.accountUuid, 'u1')
+    assert.ok(!/operator/i.test(JSON.stringify(run.account)), 'the account is never shown to Claude')
     assert.ok(!JSON.stringify(run).includes(s.owner), 'the owner is never shown to Claude')
   }
   await until('the job folder to go', () => !fs.readdirSync(`${s.home}/work/jobs`).length)
@@ -128,13 +133,17 @@ test('faults found by the check go back to Claude; a result that stays wrong is 
 
 test('Claude may decline, a link is not a result, and the account of this computer never leaves it', async () => {
   const s = settings({ config: 'concurrency: 3' })
-  const ids = [await add(s, { make: 'refuse' }), await add(s, { make: 'link' }), await add(s, { make: 'leak' })]
+  const ids = [await add(s, { make: 'refuse' }), await add(s, { make: 'link' }),
+    ...(await Promise.all(['operator@example.com', '<i>operator</i>@example.com', 'operator [at] example dot com', 'operator&#64;example.com'].map((w) => add(s, { write64: Buffer.from(`By ${w}`).toString('base64') }))))]
   await start(s)
-  const [refuse, link, leak] = await Promise.all(ids.map(closed))
+  const [refuse, link, ...leaks] = await Promise.all(ids.map(closed))
   assert.deepEqual([refuse.status, refuse.error_message], ['refused', 'No, thank you.'])
   assert.equal(link.status, 'failed')
-  assert.deepEqual([leak.status, leak.error_code], ['failed', 'private_words'])
+  for (const leak of leaks) assert.deepEqual([leak.status, leak.error_code], ['failed', 'private_words'])
   assert.deepEqual(stored(s), [])
+  // Someone who gives that address themselves gets it back
+  const own = await add(s, { text: 'Sign it with Operator@example.com', write64: Buffer.from('By operator@example.com').toString('base64') })
+  assert.equal((await closed(own)).status, 'succeeded')
 })
 
 test('when Claude is signed out, jobs wait and lose no attempt', async () => {

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { namesAccount, toldTheEmail } from './account.mjs'
 import { runClaude } from './claude.mjs'
 import { InputError, prepareInputs } from './inputs.mjs'
 import { confined } from './sandbox.mjs'
@@ -64,15 +65,20 @@ async function find(dir, wanted) {
   return names.slice(0, 200).map((name) => ({ name, file: path.join(folder, name) }))
 }
 
-/** True when a file Claude could have written, or its name, holds one of these words. The person's own files are left out. */
-async function mentions(dir, words) {
+/** True when a file Claude could have written, or its name, names the account of this computer. */
+async function mentions(dir) {
   for (const e of await fs.readdir(dir, { withFileTypes: true, recursive: true })) {
     const file = path.join(e.parentPath ?? e.path, e.name)
     const rel = path.relative(dir, file)
     if (rel === 'job.json' || rel === 'input' || rel.startsWith('input/')) continue
-    const body = e.isFile() ? (await fs.readFile(file)).toString('latin1') : ''
-    if (words.some((w) => rel.toLowerCase().includes(w) || body.toLowerCase().includes(w))) return true
+    if (namesAccount(rel) || (e.isFile() && namesAccount(await fs.readFile(file, 'latin1')))) return true
   }
+  return false
+}
+/** The person's own material may hold the same address, for example when the operator tries the service. */
+async function givenByPerson(dir) {
+  const files = (await fs.readdir(path.join(dir, 'input'))).map((f) => path.join('input', f))
+  for (const f of ['job.json', ...files]) if (namesAccount(await fs.readFile(path.join(dir, f), 'latin1'))) return true
   return false
 }
 
@@ -82,11 +88,8 @@ async function readData(dir, wanted) {
   try { return JSON.parse(await fs.readFile(f.file, 'utf8')) } catch { return null }
 }
 
-/**
- * Resolves with {files: [{name, key, type, bytes}], data}.
- * `secrets`: words that must never leave this computer, such as the email of the Claude account.
- */
-export async function doJob({ config, job, storage, queue, alert, signal, secrets = [] }) {
+/** Resolves with {files: [{name, key, type, bytes}], data}. */
+export async function doJob({ config, job, storage, queue, alert, signal }) {
   const task = config.tasks.get(job.task)
   const dir = path.join(config.work_dir, 'jobs', `${job.id}-${job.attempts}-${process.pid}`)
   await fs.rm(dir, { recursive: true, force: true })
@@ -125,8 +128,8 @@ export async function doJob({ config, job, storage, queue, alert, signal, secret
     }
     return r
   }
-  async function guard() {
-    if (!secrets.length || !(await mentions(dir, secrets))) return
+  async function guard(found) {
+    if (!found || (await givenByPerson(dir))) return
     alert('A result held private words and was stopped', `Job ${job.id}, owner ${job.owner ?? '-'}. Nothing was uploaded.`)
     throw new JobError('private_words', { detail: 'The result named the Claude account of this computer' })
   }
@@ -141,6 +144,7 @@ export async function doJob({ config, job, storage, queue, alert, signal, secret
     const verdict = await screen({ dir, task, turn })
     if (!verdict) throw new JobError('screening_failed', { detail: 'The screening gave no verdict', retry: true })
     if (verdict.category !== 'ok') {
+      await guard(namesAccount(verdict.message))
       if (task.screen.alert.includes(verdict.category)) alert('A harmful request was stopped', `Job ${job.id}, owner ${job.owner ?? '-'}, category ${verdict.category}. No work was started.`)
       throw new JobError(verdict.category, { message: verdict.message, refused: true })
     }
@@ -155,7 +159,7 @@ export async function doJob({ config, job, storage, queue, alert, signal, secret
     if (refusal !== null) {
       let message
       try { message = JSON.parse(refusal).message } catch {}
-      await guard()
+      await guard(namesAccount(refusal))
       throw new JobError('declined', { message: String(message || 'We cannot do this one.').slice(0, 300), refused: true })
     }
 
@@ -174,12 +178,12 @@ export async function doJob({ config, job, storage, queue, alert, signal, secret
     }
 
     // Before the build, while words are still words and not pixels
-    await guard()
+    await guard(await mentions(dir))
     if (task.build) {
       await report({ stage: 'building' })
       const r = await command('build')
       if (r.code !== 0) throw r.failed()
-      await guard()
+      await guard(await mentions(dir))
     }
 
     await report({ stage: 'uploading' })
@@ -209,6 +213,7 @@ export async function doJob({ config, job, storage, queue, alert, signal, secret
     }
     return { files, data }
   } finally {
+    if (toldTheEmail(dir)) alert('Claude is told the email of its account again', 'Claude Code may have changed. Results are still searched for it, but see src/account.mjs soon.')
     await eraseJob(config, dir)
   }
 }

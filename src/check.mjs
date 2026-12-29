@@ -5,6 +5,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { toldTheEmail } from './account.mjs'
 import { runClaude } from './claude.mjs'
 import { openQueue } from './queue.mjs'
 import { confined } from './sandbox.mjs'
@@ -62,6 +63,7 @@ export async function check(config) {
       const model = config.tasks.values().next().value.screen.model
       const r = await runClaude({ config, dir, system: 'Answer in one word.', prompt: 'Say ready.', tools: [], model, budgetUsd: 0.2, timeoutMs: 60_000 })
       if (!r.ok) throw new Error(r.reason)
+      if (toldTheEmail(dir)) throw new Error('Claude is told the email of its account. This version of Claude Code needs a change in src/account.mjs')
       return `${model} answers, ${config.claude.api_key ? 'paid by API key' : 'with the sign-in of this computer'}`
     },
   }
@@ -71,6 +73,6 @@ export async function check(config) {
   await run(config.claude.command, ['purge', '--yes', dir]).catch(() => {})
   await fs.rm(dir, { recursive: true, force: true })
   for (const [good, name, words] of results) console.log(`${good ? 'ok  ' : 'FAIL'}  ${name.padEnd(9)} ${words}`)
-  if (!config.claude.api_key) console.log('note  claude    jobs from the public should run on an API key: see "Safety" in the README')
+  if (!config.claude.api_key) console.log('note  claude    for jobs from the public, an API key is better: see "Safety" in the README')
   return results.every(([good]) => good)
 }
