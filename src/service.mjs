@@ -6,6 +6,8 @@ import path from 'node:path'
 import { ConfigError, loadConfig, ROOT } from './config.mjs'
 
 const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** How long launchd lets the worker finish before it kills it */
+const EXIT_SECONDS = 45
 const pause = (seconds) => spawnSync('/bin/sleep', [String(seconds)])
 
 export function service(home, action) {
@@ -17,6 +19,14 @@ export function service(home, action) {
   const domain = `gui/${process.getuid()}`
   const ctl = (...a) => spawnSync('/bin/launchctl', a, { encoding: 'utf8' })
   const loaded = () => ctl('print', `${domain}/${label}`).status === 0
+  // bootout returns before the worker has ended. Until then the service still counts as loaded, and a start would be lost.
+  const stop = () => {
+    ctl('bootout', `${domain}/${label}`)
+    for (let i = 0; loaded(); i++) {
+      if (i === EXIT_SECONDS + 10) throw new ConfigError(`${label} did not stop`)
+      pause(1)
+    }
+  }
   const start = () => {
     // After a stop, launchd needs a moment before it takes the same name again
     for (let i = 0; i < 40; i++) {
@@ -44,12 +54,12 @@ export function service(home, action) {
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
-  <key>ExitTimeOut</key><integer>45</integer>
+  <key>ExitTimeOut</key><integer>${EXIT_SECONDS}</integer>
   <key>StandardOutPath</key><string>${xml(file)}</string>
   <key>StandardErrorPath</key><string>${xml(file)}</string>
 </dict></plist>
 `)
-      ctl('bootout', `${domain}/${label}`)
+      stop()
       start()
       console.log(`Installed ${label}\nLog: ${file}`)
     },
@@ -59,11 +69,11 @@ export function service(home, action) {
       console.log('Started')
     },
     stop() {
-      ctl('bootout', `${domain}/${label}`)
+      stop()
       console.log('Stopped. Running jobs go back to the queue. It starts again at the next login; use uninstall to prevent that.')
     },
     restart() {
-      ctl('bootout', `${domain}/${label}`)
+      stop()
       start()
       console.log('Restarted')
     },
@@ -73,7 +83,7 @@ export function service(home, action) {
       if (fs.existsSync(file)) console.log(spawnSync('/usr/bin/tail', ['-n', '10', file], { encoding: 'utf8' }).stdout)
     },
     uninstall() {
-      ctl('bootout', `${domain}/${label}`)
+      stop()
       fs.rmSync(plist, { force: true })
       console.log('Uninstalled')
     },
