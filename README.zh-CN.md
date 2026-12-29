@@ -1,0 +1,128 @@
+# claude-worker
+
+[English](README.md)
+
+让你的产品把任务交给自己电脑上的 Claude Code 去做。
+
+产品往 Postgres 表里写一行任务，worker 领取后依次做：安全审核 → Claude 在封闭的文件夹里制作 → 你的程序检查结果 → 文件传到对象存储。worker 同时往这个数据库上报心跳，可以据此做管理页面，查看哪些电脑在线、在做什么。
+
+代码里没有任何具体业务。数据库、存储桶、提示词、审核规则、预算都在一个配置文件夹里。
+
+## 在一台新电脑上安装
+
+需要 macOS（沙箱依赖它）、Node.js 20.11 以上、[Claude Code](https://claude.com/claude-code)（已登录，或使用 API Key）。
+
+```bash
+git clone https://github.com/powerdrillai/claude-worker.git && cd claude-worker
+npm install
+node bin/claude-worker.mjs init          # 生成配置文件夹 ./instance，不进 git
+```
+
+每个数据库只需建一次表：
+
+```bash
+node bin/claude-worker.mjs schema | psql "$ADMIN_DATABASE_URL"
+node bin/claude-worker.mjs schema --role   # 低权限账号：先改掉里面的密码再执行
+```
+
+填好 `instance/.env` 和 `instance/config.yaml`，然后：
+
+```bash
+node bin/claude-worker.mjs check             # 逐项试一遍，花费约 1 美分
+node bin/claude-worker.mjs run               # 在当前窗口运行
+node bin/claude-worker.mjs service install   # 或装成后台服务，登录后自动启动
+```
+
+再加一台电脑：把配置文件夹复制过去，在 `config.yaml` 里换一个 `name`。配置文件夹可以放在任何地方，比如产品的私有仓库里，用 `--home <文件夹>` 或环境变量 `CLAUDE_WORKER_HOME` 指定。`.env` 不要进 git。
+
+### 试一下
+
+```sql
+insert into claude_worker.jobs (task, owner, input)
+values ('brief', 'me', '{"text": "笔记：二楼打印机坏了，周一才修好，先用三楼的。"}');
+
+select status, stage, result, error_code, error_message from claude_worker.jobs order by created_at desc limit 1;
+```
+
+用模板自带的配置，结果会放在 `instance/files/`。
+
+## 做一个自己的任务
+
+一个任务就是 `instance/tasks/` 下的一个文件夹。复制示例 `brief` 再改：
+
+| 文件 | 作用 |
+|---|---|
+| `task.yaml` | 允许上传的文件、模型、预算、时限、你的程序、要交付的文件。每一项在示例里都有说明 |
+| `screen.md` | **安全审核规则**：这个服务是做什么的，什么情况要拒绝。拒绝的类别列在 `task.yaml` 的 `refuse` |
+| `system.md`、`prompt.md` | 要 Claude 做什么、结果应该是什么样 |
+| `check.mjs`、`review.md` | 可选：检查结果的程序，以及发现问题时对 Claude 说的话 |
+
+把文件夹名加进 `config.yaml` 的 `tasks`。配置在启动时读取，改完要重启 worker。自己没有的任务，worker 不会领取，留给别的 worker。
+
+**你的程序**（`prepare`、`check`、`build`）都在沙箱里运行，当前目录是任务文件夹。`check` 以 0 退出表示没问题；以 1 退出并在标准输出列出问题，就会交给 Claude 修改。第几轮在 `$ROUND` 里，从 1 开始。输出一行 `progress 40` 会更新 `jobs.progress`。同一时间只能跑一个的步骤（比如占满显卡的渲染）加 `exclusive: true`。程序还要读别的文件夹（比如装好的浏览器），写进 `config.yaml` 的 `sandbox.read`。
+
+改完 `screen.md`，要用应该放行和应该拒绝的两类请求各试几个。
+
+## 数据表
+
+每一列的说明见 [`sql/schema.sql`](sql/schema.sql)。简单说：
+
+- **产品写入** `task`、`owner`、`input`、`files`、`priority`。`files` 是已经传到存储桶的文件：`[{"name": "logo.png", "key": "uploads/…"}]`。
+- **产品读取** `status`、`stage`、`progress`，结束后读 `result` 或 `error_message`。
+- `status`：`queued` → `running` → `succeeded`、`refused`（请求不合规）、`failed`、`canceled` 之一。
+- **取消**：把 `status` 改成 `canceled`。worker 一分钟内会停下，不交付任何东西。
+- `result.data` 和文件是 Claude 根据陌生人的请求写的，要当作用户内容对待：显示前转义，不要在主域名下直接提供 HTML。
+
+每个用户的额度、价格、通知由产品自己处理：写入任务之前，和拿到结果之后。
+
+### 管理页面
+
+```sql
+-- 所有电脑，是否在线
+select name, version, tasks, active, capacity, paused, note, free_disk_gb, last_error, last_error_at, heartbeat_at,
+       status <> 'stopped' and heartbeat_at > now() - interval '90 seconds' as online
+from claude_worker.workers order by online desc, name;
+
+-- 每台正在做什么
+select split_part(worker_id, '/', 1) as worker, id, task, stage, progress, now() - started_at as since
+from claude_worker.jobs where status = 'running';
+
+-- 最近 24 小时
+select status, count(*), sum(cost_usd) as usd from claude_worker.jobs
+where updated_at > now() - interval '1 day' group by status;
+
+-- 暂停一台电脑：做完手上的，不再接新的，重启后仍然有效
+update claude_worker.workers set paused = true where name = 'studio-mac';
+```
+
+`note` 说明 worker 为什么不接任务：被暂停、预算用完、磁盘快满、Claude 掉线。`claude-worker status` 以 JSON 输出同样的信息，[`loop.md`](loop.md) 是可以让 agent 定时执行的巡检步骤。
+
+## 安全
+
+任务来自陌生人，却在你的电脑上执行。每一层都假设前一层已经失守：
+
+1. **数据库权限很小**：worker 的账号只能领取任务和上报结果，不能新增任务、不能改用户的请求、看不到别的表。
+2. **输入先变成最简单的形式**：图片在沙箱里按像素重画。不接受 SVG、Office 文件和 PDF。
+3. **先审核再动手**：另起一个没有任何工具的 Claude，看完全部文字和图片。没有明确通过就是不通过。规则由你定，但这一步关不掉。
+4. **制作时 Claude 只能改任务文件夹里的文件**：没有命令行、网络、MCP，环境变量里没有密钥。配置里也不能给它加别的工具。
+5. **你的程序在沙箱里跑**：不能联网、不能读用户主目录、不能写任务文件夹以外、不能碰钥匙串、不能打开其他应用。
+6. **交付前搜一遍结果**，有 Claude 账号的邮箱就拦下；从不跟随链接文件。
+7. **做完全部删除**：任务文件夹和 Claude 的会话记录。
+
+**对外服务请用 API Key**（`claude.api_key`）。用电脑自己的登录时，Claude Code 每次运行都会把账号邮箱告诉 Claude。虽然有规则禁止、交付前也会搜索，但渲染成图片或换种写法就搜不到了。另外，对外的任务会和你自己的工作抢同一份用量，也要确认套餐条款允许这样用。
+
+**花费**有两道上限：单个任务（`make.budget_usd`）和所有 worker 合计的 24 小时（`limits.daily_budget_usd`）。金额是 Claude Code 按官方标价估算的。已经在做的任务可能让当天略微超出上限。
+
+## 出问题时
+
+- **worker 或电脑挂了**：3 分钟后租约过期，由别的 worker 或重启后的自己重做。
+- **任务失败**：重试，总共最多 `limits.attempts` 次。
+- **Claude 掉登录、超用量或连不上**：任务退回队列，不算次数，worker 等 10 分钟再试。
+- **主动停止 worker**：进行中的任务退回队列，不算次数。
+- **通知团队**：配置 `alerts` 后发到飞书、钉钉或 Slack。
+
+任务可能被做两次，所以每次结果都用新的随机路径，表里只留最后一次的。
+
+## 测试
+
+`npm test` 需要 PostgreSQL 的 `initdb` 和 `pg_ctl`。测试会自己启动临时数据库，用真实的沙箱和一个假的 Claude。

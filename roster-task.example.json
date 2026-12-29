@@ -1,0 +1,7 @@
+{
+  "title": "claude-worker 巡检",
+  "enabled": true,
+  "timeout_min": 20,
+  "cron": "15 */2 * * *",
+  "prompt": "重读 <仓库目录>/loop.md，按其中的「步骤」跑一轮，配置文件夹是 <配置文件夹>。\n\n这是无人值守运行，没有人可以回答问题。只做 loop.md 里写的事；状态命令报错必须写进汇报。没有问题、也没有新任务时，第一行只写 NO-REPORT。"
+}

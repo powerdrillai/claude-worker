@@ -1,0 +1,41 @@
+# An example: turns someone's notes into a one-page brief. Copy this folder to make a task of your own.
+
+# What people may send along. image: png, jpg, webp, gif. text: txt, md, csv, tsv, json, srt, vtt.
+inputs:
+  types: [image, text]
+  max_files: 5
+  max_mb: 10
+
+# Read by a separate Claude without any tools, before anything else happens. The rules are in screen.md.
+# "ok" always exists; list the reasons to refuse. For those under alert, your team is told too.
+screen:
+  prompt: screen.md
+  model: claude-sonnet-5-6
+  refuse: [off_topic, harms_computer, manipulation, illegal, deception]
+  alert: [harms_computer, manipulation]
+
+# The work itself
+make:
+  system: system.md
+  prompt: prompt.md
+  model: claude-opus-5-6
+  effort: medium
+  budget_usd: 1        # for all Claude runs of one job, the screening included
+  timeout_minutes: 10
+
+# Optional: your own program looks at the result. Code 0 means good. Code 1 with text sends that text to Claude to fix.
+# {task} is this folder. The current folder is the job folder. Also possible: prepare (before Claude) and build (after the check).
+check:
+  command: [node, "{task}/check.mjs"]
+  prompt: review.md
+  rounds: 2
+
+# What goes to storage. In key: {id}, {random}, {name} and {ext}.
+outputs:
+  - file: out/brief.md
+    type: text/markdown; charset=utf-8
+    max_mb: 1
+    key: results/{id}/{random}/{name}
+
+# Optional: a small JSON file that is copied into the job's row
+data: out/data.json

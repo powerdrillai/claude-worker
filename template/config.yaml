@@ -1,0 +1,48 @@
+# Everything that differs between computers. Secrets belong in .env next to this file: ${NAME} puts them in here.
+
+# How this computer is called in the workers table. Default: its host name.
+# name: studio-mac
+
+# How many jobs at the same time
+concurrency: 1
+
+# Folders in tasks/. Jobs for other tasks are left to other workers.
+tasks: [brief]
+
+database:
+  # A Postgres address. Best is a login that can reach only these tables: claude-worker schema --role
+  url: ${DATABASE_URL}
+  schema: claude_worker
+  # For a trial: take only the jobs of these owners
+  # only_owners: [my-own-user-id]
+
+storage:
+  # A folder, for a trial on this computer. Replace it with your bucket:
+  folder: files
+  # endpoint: https://<account id>.r2.cloudflarestorage.com
+  # bucket: my-bucket
+  # access_key_id: ${R2_ACCESS_KEY_ID}
+  # secret_access_key: ${R2_SECRET_ACCESS_KEY}
+  # region: auto
+  # Refuse to read files that a job names outside this part of the bucket
+  # input_prefix: uploads/
+
+claude:
+  # Without a key, the Claude sign-in of this computer is used. Use a key for jobs from the public.
+  # api_key: ${ANTHROPIC_API_KEY}
+
+limits:
+  # No new jobs once this much was spent in the last 24 hours, by all workers on this database together
+  daily_budget_usd: 10
+  # How often a job is tried before it fails
+  attempts: 2
+  min_free_disk_gb: 10
+
+# A chat group to tell when something is wrong: feishu, dingtalk or slack
+# alerts:
+#   format: feishu
+#   url: ${ALERT_URL}
+
+# Folders that prepare, check and build commands may read besides their own task folder, such as an installed browser
+# sandbox:
+#   read: [~/Library/Caches/ms-playwright]

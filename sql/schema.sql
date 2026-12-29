@@ -1,0 +1,53 @@
+-- The contract between your product and the workers. Your product inserts jobs and reads them back; workers do the rest.
+-- Safe to run again.
+create schema if not exists claude_worker;
+
+create table if not exists claude_worker.jobs (
+  -- Written by your product
+  id uuid primary key default gen_random_uuid(),
+  task text not null,                        -- a folder name in tasks/
+  owner text,                                -- your user id; never shown to Claude
+  input jsonb not null default '{}',         -- what the user asked for; Claude sees all of it
+  files jsonb not null default '[]',         -- [{"name": "logo.png", "key": "uploads/…"}], already in storage
+  priority int not null default 0,           -- higher goes first
+
+  -- Written by the worker. Your product may set status to 'canceled' at any time
+  status text not null default 'queued' check (status in ('queued', 'running', 'succeeded', 'refused', 'failed', 'canceled')),
+  stage text,                                -- preparing | screening | making | checking | building | uploading
+  progress int check (progress between 0 and 100),
+  attempts int not null default 0,
+  worker_id text,
+  lease_expires_at timestamptz,
+  result jsonb,                              -- {"files": [{"name", "key", "type", "bytes"}], "data": …}; data was written by Claude, escape it
+  error_code text,                           -- for 'refused', the category from the task's screening rules
+  error_message text,                        -- may be shown to the user
+  error_detail text,                         -- for operators only
+  cost_usd numeric(10, 4) not null default 0, -- every Claude run at list price, failed ones too
+  usage jsonb not null default '[]',         -- one entry for each Claude run
+  created_at timestamptz not null default now(),
+  started_at timestamptz,
+  finished_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+create index if not exists jobs_open_idx on claude_worker.jobs (priority desc, created_at) where status in ('queued', 'running');
+create index if not exists jobs_owner_idx on claude_worker.jobs (owner, created_at desc);
+create index if not exists jobs_updated_idx on claude_worker.jobs (updated_at);
+
+create table if not exists claude_worker.workers (
+  id text primary key,                       -- new at every start
+  name text not null,                        -- the computer; stays the same
+  version text not null,
+  tasks text[] not null,
+  status text not null check (status in ('running', 'stopping', 'stopped')),
+  paused boolean not null default false,     -- set it to true and the worker takes no new jobs
+  active int not null default 0,
+  capacity int not null,
+  note text,                                 -- why it takes no jobs right now, or null
+  free_disk_gb int,
+  last_error text,
+  last_error_at timestamptz,
+  started_at timestamptz not null default now(),
+  polled_at timestamptz,                     -- last time it looked for jobs
+  heartbeat_at timestamptz not null default now()  -- every 20 seconds; older than 90 seconds means offline
+);
+create index if not exists workers_name_idx on claude_worker.workers (name);

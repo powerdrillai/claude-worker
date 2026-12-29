@@ -1,0 +1,15 @@
+{
+  "name": "claude-worker",
+  "version": "0.1.0",
+  "description": "Takes jobs from a Postgres table, checks them, has Claude Code do them in a closed folder, and stores the results.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.11" },
+  "bin": { "claude-worker": "bin/claude-worker.mjs" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "dependencies": {
+    "aws4fetch": "^1.0.20",
+    "postgres": "^3.4.7",
+    "yaml": "^2.6.1"
+  }
+}
