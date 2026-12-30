@@ -22,7 +22,7 @@ function section(value, fields, at) {
 const text = (fallback) => (v, at) => v === undefined ? (fallback === undefined ? bad(`${at} is missing`) : fallback) : ['string', 'number'].includes(typeof v) ? String(v) : bad(`${at} must be text`)
 const number = (fallback, min, max, whole = false) => (v = fallback, at) => typeof v === 'number' && v >= min && v <= max && (!whole || Number.isInteger(v)) ? v : bad(`${at} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}`)
 const flag = (fallback) => (v = fallback, at) => typeof v === 'boolean' ? v : bad(`${at} must be true or false`)
-const list = (fallback) => (v = fallback, at) => Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : bad(`${at} must be a list of texts`)
+const list = (fallback) => (v = fallback, at) => v === null && fallback === null ? null : Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : bad(`${at} must be a list of texts`)
 const oneOf = (...options) => (v = options[0], at) => options.includes(v) ? v : bad(`${at} must be one of: ${options.join(', ')}`)
 
 function readEnv(file) {
@@ -86,6 +86,11 @@ function loadTask(home, name) {
   return { name, dir, ...task }
 }
 
+function installed(home) {
+  const dir = path.join(home, 'tasks')
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => !name.startsWith('.') && fs.existsSync(path.join(dir, name, 'task.yaml'))).sort() : []
+}
+
 export function loadConfig(folder) {
   const home = path.resolve(folder)
   const file = path.join(home, 'config.yaml')
@@ -93,7 +98,7 @@ export function loadConfig(folder) {
   const c = section(fill(yaml(file), readEnv(path.join(home, '.env'))), {
     name: text(os.hostname().split('.')[0]),
     concurrency: number(1, 1, 16, true),
-    tasks: list(),
+    tasks: list(null),
     work_dir: text(path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache', 'claude-worker')),
     database: (v, at) => section(v, { url: text(), schema: text('claude_worker'), only_owners: list([]) }, at),
     storage: (v, at) => section(v, { folder: text(''), endpoint: text(''), region: text('auto'), bucket: text(''), access_key_id: text(''), secret_access_key: text(''), input_prefix: text('') }, at),
@@ -103,7 +108,9 @@ export function loadConfig(folder) {
     sandbox: (v, at) => section(v, { read: list([]) }, at),
   }, 'config')
   if (!/^[a-z_][a-z0-9_]*$/.test(c.database.schema)) bad('config.database.schema must be a plain lower-case name')
-  if (!c.tasks.length) bad('config.tasks must list at least one task')
+  // Without a list, a worker does every task that is installed
+  c.tasks ??= installed(home)
+  if (!c.tasks.length) bad('there is no task: tasks/ has no folder with a task.yaml, or config.tasks is empty')
   const s = c.storage
   if (!s.folder && !(s.endpoint && s.bucket && s.access_key_id && s.secret_access_key)) bad('config.storage needs endpoint, bucket, access_key_id and secret_access_key, or folder for a trial on this computer')
   if (s.folder) s.folder = path.resolve(home, s.folder)

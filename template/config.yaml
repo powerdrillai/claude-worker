@@ -6,8 +6,8 @@
 # How many jobs at the same time. The column wanted_capacity in the workers table goes before this
 concurrency: 1
 
-# Folders in tasks/. Jobs for other tasks are left to other workers.
-tasks: [brief]
+# This computer does every task in tasks/. To keep it to some of them, name those; the rest is left to other workers.
+# tasks: [brief]
 
 database:
   # A Postgres address. Best is a login that can reach only these tables: claude-worker schema --role

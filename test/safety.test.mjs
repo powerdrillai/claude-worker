@@ -31,6 +31,18 @@ test('the template is valid once .env is filled in', () => {
   assert.equal(c.database.url, 'postgres://x')
 })
 
+test('a worker does every task that is installed, unless the settings name some', () => {
+  const dir = home()
+  fs.cpSync(`${dir}/tasks/brief`, `${dir}/tasks/another`, { recursive: true })
+  fs.mkdirSync(`${dir}/tasks/unfinished`)
+  assert.deepEqual([...loadConfig(dir).tasks.keys()], ['another', 'brief'])
+  fs.appendFileSync(`${dir}/config.yaml`, '\ntasks: [brief]\n')
+  assert.deepEqual([...loadConfig(dir).tasks.keys()], ['brief'])
+  const none = home()
+  fs.rmSync(`${none}/tasks`, { recursive: true })
+  assert.throws(() => loadConfig(none), /there is no task/)
+})
+
 test('unsafe or misspelled settings are refused', () => {
   const refused = [
     [{ [TASK]: ['make:\n', 'make:\n  tools: [Read, Bash]\n'] }, /Bash is not allowed/],
@@ -39,7 +51,7 @@ test('unsafe or misspelled settings are refused', () => {
     [{ [TASK]: ['prompt: screen.md', 'prompt: missing.md'] }, /does not exist/],
     [{ [TASK]: ['file: out/brief.md', 'file: ../../.env'] }, /must be inside the job folder/],
     [{ [TASK]: ['key: results/{id}/{random}/{name}', 'key: results/{name}'] }, /needs \{id\}/],
-    [{ 'config.yaml': ['tasks: [brief]', 'tasks: [../brief]'] }, /does not exist/],
+    [{ 'config.yaml': ['# tasks: [brief]', 'tasks: [../brief]'] }, /does not exist/],
     [{ 'config.yaml': ['daily_budget_usd: 10', 'attempts_x: 1'] }, /attempts_x is not a setting/],
     [{ 'config.yaml': ['${DATABASE_URL}', '${NOT_THERE}'] }, /needs NOT_THERE/],
     [{ 'config.yaml': ['concurrency: 1', `concurrency: 1\nsandbox: {read: [${root}]}`] }, /contains the .env/],

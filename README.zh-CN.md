@@ -57,7 +57,7 @@ select status, stage, result, error_code, error_message from claude_worker.jobs 
 | `system.md`、`prompt.md` | 要 Claude 做什么、结果应该是什么样 |
 | `check.mjs`、`review.md` | 可选：检查结果的程序，以及发现问题时对 Claude 说的话 |
 
-把文件夹名加进 `config.yaml` 的 `tasks`。配置在启动时读取，改完要重启 worker。自己没有的任务，worker 不会领取，留给别的 worker。
+worker 默认做这个文件夹里的所有任务。只想让某台电脑做其中几种时，才在 `config.yaml` 的 `tasks` 里列出来。任务和配置在启动时读取，改完要重启 worker。自己不做的任务，worker 不会领取，留给别的 worker。
 
 **你的程序**（`prepare`、`check`、`build`）都在沙箱里运行，当前目录是任务文件夹。`check` 以 0 退出表示没问题；以 1 退出并在标准输出列出问题，就会交给 Claude 修改。第几轮在 `$ROUND` 里，从 1 开始。输出一行 `progress 40` 会更新 `jobs.progress`。同一时间只能跑一个的步骤（比如占满显卡的渲染）加 `exclusive: true`。程序还要读别的文件夹（比如装好的浏览器），写进 `config.yaml` 的 `sandbox.read`。
 

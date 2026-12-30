@@ -68,7 +68,7 @@ A task is a folder in `instance/tasks/`. Copy `brief`, the example, and change i
 | `system.md`, `prompt.md` | What Claude should do and how the result should look |
 | `check.mjs`, `review.md` | Optional: your program that looks at the result, and what Claude is told when it finds faults |
 
-Add the folder's name to `tasks` in `config.yaml`. Settings are read at start, so restart the worker after a change. A worker leaves jobs for tasks it does not have to other workers.
+A worker does every task in that folder. To keep a computer to some of them, list those under `tasks` in `config.yaml`. Tasks and settings are read at start, so restart the worker after a change. Jobs for tasks a worker does not do are left to other workers.
 
 **Your programs** (`prepare`, `check`, `build`) run in the sandbox with the job folder as current folder. `check` ends with code 0 when all is well, or with code 1 and a list of faults on standard output, which goes to Claude. It gets the round in `$ROUND`, starting at 1. A line `progress 40` on standard output sets `jobs.progress`. Mark a step `exclusive: true` if only one may run at a time, such as a render that needs the whole graphics card. Folders they must read besides the task folder, such as an installed browser, go under `sandbox.read` in `config.yaml`.
 
