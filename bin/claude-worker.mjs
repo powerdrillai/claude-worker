@@ -51,8 +51,11 @@ const commands = {
     process.exitCode = report.reachable ? 0 : 1
   },
   async run() {
-    const { startWorker } = await import('../src/worker.mjs')
-    const worker = await startWorker(loadConfig(home))
+    const { log, startWorker } = await import('../src/worker.mjs')
+    const { inService, updateAll } = await import('../src/update.mjs')
+    const config = loadConfig(home)
+    // The service starts it again, with the new code
+    const worker = await startWorker(config, { update: inService() ? () => updateAll(config, { log }) : null, onUpdated: () => process.exit(0) })
     let asked = false
     for (const s of ['SIGINT', 'SIGTERM']) process.on(s, async () => {
       if (asked) process.exit(1)

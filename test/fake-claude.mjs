@@ -27,6 +27,7 @@ if (screening) {
   answer({ structured_output: { findings: '', category: input.screen ?? 'ok', message: input.screen ? 'Not this one.' : '' } })
 }
 const fixing = args.includes('--resume')
+if (input.make === 'a moment') await new Promise((r) => setTimeout(r, 1200))
 if (input.make === 'slow') { setTimeout(() => {}, 60_000) } else {
   if (input.make === 'poor' && fixing) answer({ is_error: true, subtype: 'error_max_budget_usd' })
   if (input.make === 'refuse') fs.writeFileSync('refused.json', '{"message":"No, thank you."}')

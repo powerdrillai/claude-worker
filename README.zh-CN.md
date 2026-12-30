@@ -104,6 +104,16 @@ update claude_worker.workers set wanted_budget_usd = 50 where name = 'studio-mac
 update claude_worker.settings set daily_budget_usd = 200, updated_at = now();
 ```
 
+### 更新
+
+```sql
+update claude_worker.workers set update_wanted = true where name = 'studio-mac';
+```
+
+worker 不再接新任务，做完手上的，拉取本仓库最新版，用新版跑一遍 `check`，再执行 `config.yaml` 里的 `update.command`（如果有），然后重启，整个过程几分钟。任何一步失败都会退回旧版继续工作，原因写在 `last_error`。暂停等设置保持不变。
+
+数据库只能提出"请更新"。拉什么、执行什么都写死在代码和 `config.yaml` 里，所以有人拿到数据库也没法让你的电脑执行别的东西；能往本仓库或 `update.command` 背后那个仓库推代码的人则可以。它需要装成服务（由服务负责重新启动），并且 `git pull` 在那台电脑上不需要输密码。
+
 `note` 说明 worker 为什么不接任务：被暂停、预算用完、磁盘快满、Claude 掉线。`claude-worker status` 以 JSON 输出同样的信息，[`loop.md`](loop.md) 是可以让 agent 定时执行的巡检步骤。
 
 ## 安全

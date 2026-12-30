@@ -105,6 +105,9 @@ export function loadConfig(folder) {
     claude: (v, at) => section(v, { command: text('claude'), api_key: text('') }, at),
     limits: (v, at) => section(v, { daily_budget_usd: number(500, 0, 100_000), attempts: number(2, 1, 5, true), min_free_disk_gb: number(10, 0, 10_000) }, at),
     alerts: (v, at) => v === undefined ? null : section(v, { format: oneOf('feishu', 'dingtalk', 'slack'), url: text() }, at),
+    update: (v, at) => v === undefined ? null : section(v, {
+      command: (x, where) => Array.isArray(x) && x.length && x.every((t) => typeof t === 'string') ? [x[0].replace(/^~(?=\/)/, os.homedir()), ...x.slice(1)] : bad(`${where} must be a list: the program, then its arguments`),
+      timeout_minutes: number(40, 1, 600) }, at),
     sandbox: (v, at) => section(v, { read: list([]) }, at),
   }, 'config')
   if (!/^[a-z_][a-z0-9_]*$/.test(c.database.schema)) bad('config.database.schema must be a plain lower-case name')

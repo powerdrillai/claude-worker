@@ -115,6 +115,16 @@ update claude_worker.workers set wanted_budget_usd = 50 where name = 'studio-mac
 update claude_worker.settings set daily_budget_usd = 200, updated_at = now();
 ```
 
+### Updates
+
+```sql
+update claude_worker.workers set update_wanted = true where name = 'studio-mac';
+```
+
+The worker takes no new jobs, finishes the ones it has, pulls the newest version of this repository, runs `check` with it, runs `update.command` from `config.yaml` if there is one, and starts again. This takes a few minutes. If a step fails, it goes back to the old version, keeps working, and puts the reason in `last_error`. Settings such as a pause stay as they were.
+
+The database can only ask for an update. What is fetched and run is fixed in the code and in `config.yaml`, so somebody who gets into the database cannot run anything else on your computers. Whoever can push to this repository, or to the one behind `update.command`, can. It needs the service, because that is what starts the worker again, and `git pull` must work there without a password.
+
 `note` says why a worker takes no jobs: paused, budget used up, disk almost full, or Claude signed out. `claude-worker status` prints the same as JSON, and [`loop.md`](loop.md) is a patrol that an agent can run on a schedule.
 
 ## Safety

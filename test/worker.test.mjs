@@ -293,6 +293,28 @@ test('a computer can have a budget of its own, which it keeps after a restart', 
   assert.equal((await closed(second)).status, 'succeeded')
 })
 
+test('an update waits for the running job, and a failed one leaves the old version at work', async () => {
+  const s = settings({ name: 'updated' }), row = async () => (await admin`select note, status, paused, update_wanted, last_error from claude_worker.workers where name = 'updated' order by heartbeat_at desc limit 1`)[0]
+  const calls = []
+  let fail = true
+  const id = await add(s, { make: 'a moment' })
+  await start(s, { update: async () => { calls.push((await read(id)).status); if (fail) throw new Error('no network') }, onUpdated: () => calls.push('restart') })
+  await until('the job to run', async () => (await read(id)).status === 'running')
+  await admin`update claude_worker.workers set update_wanted = true where name = 'updated'`
+  await until('the failure', async () => /Update failed.*no network/.test((await row()).last_error ?? ''))
+  assert.deepEqual(calls, ['succeeded'])
+  assert.equal((await row()).update_wanted, false)
+  assert.equal((await closed(await add(s))).status, 'succeeded')
+  fail = false
+  await admin`update claude_worker.workers set update_wanted = true, paused = true where name = 'updated'`
+  await until('the restart', async () => calls.includes('restart'))
+  assert.equal((await row()).status, 'stopped')
+  await start(s)
+  await until('the new one', async () => (await row()).status === 'running')
+  assert.equal((await row()).paused, true)
+  assert.equal((await row()).update_wanted, false)
+})
+
 test('the login of the workers cannot add jobs or change what was asked for', async () => {
   const sql = postgres(`postgres://claude_worker@127.0.0.1:${port}/postgres`, { max: 1 })
   await assert.rejects(sql`insert into claude_worker.jobs (task) values ('brief')`, /permission denied/)

@@ -55,26 +55,30 @@ export function openQueue(config, workerId) {
       return (await sql`select (select coalesce(sum(cost_usd), 0) from ${jobs} where updated_at > now() - interval '1 day' and split_part(worker_id, '/', 1) = ${config.name})::float8 as spent,
         coalesce((select wanted_budget_usd from ${workers} where id = ${workerId}), (select daily_budget_usd from ${settings}), ${config.limits.daily_budget_usd}::float8)::float8 as budget`)[0]
     },
-    /** A pause, a number of jobs and a budget set by an operator survive a restart. */
+    /** What an operator has set survives a restart. */
     async register() {
-      await sql`insert into ${workers} (id, name, version, tasks, status, capacity, wanted_capacity, wanted_budget_usd, paused)
-        select ${workerId}, ${config.name}, ${VERSION}, ${tasks}, 'running', coalesce(last.wanted_capacity, ${config.concurrency}::int), last.wanted_capacity, last.wanted_budget_usd, coalesce(last.paused, false)
-        from (select 1) as one left join (select paused, wanted_capacity, wanted_budget_usd from ${workers} where name = ${config.name} order by heartbeat_at desc limit 1) as last on true`
+      await sql`insert into ${workers} (id, name, version, tasks, status, capacity, wanted_capacity, wanted_budget_usd, update_wanted, paused)
+        select ${workerId}, ${config.name}, ${VERSION}, ${tasks}, 'running', coalesce(last.wanted_capacity, ${config.concurrency}::int), last.wanted_capacity, last.wanted_budget_usd, coalesce(last.update_wanted, false), coalesce(last.paused, false)
+        from (select 1) as one left join (select paused, wanted_capacity, wanted_budget_usd, update_wanted from ${workers} where name = ${config.name} order by heartbeat_at desc limit 1) as last on true`
     },
     /** Forgets earlier starts of this computer, and computers not seen for a week. */
     async tidy() {
       await sql`delete from ${workers} where id <> ${workerId} and (name = ${config.name} or heartbeat_at < now() - interval '7 days')
         and (status = 'stopped' or heartbeat_at < now() - interval '90 seconds')`
     },
-    /** Says how the worker is, and learns what an operator has set: a pause, and how many jobs at the same time. */
+    /** Says how the worker is, and learns what an operator has set: a pause, how many jobs at the same time, and an update. */
     async beat({ status, active, note, freeDiskGb, lastError, polledAgoMs }) {
       const [row] = await sql`insert into ${workers} as w (id, name, version, tasks, status, active, capacity, note, free_disk_gb, last_error, last_error_at, polled_at)
         values (${workerId}, ${config.name}, ${VERSION}, ${tasks}, ${status}, ${active}, ${config.concurrency}, ${note}, ${freeDiskGb}, ${lastError}, ${lastError ? sql`now()` : null},
           ${polledAgoMs === null ? null : sql`now() - ${polledAgoMs} * interval '1 millisecond'`})
         on conflict (id) do update set status = excluded.status, active = excluded.active, capacity = coalesce(w.wanted_capacity, excluded.capacity), note = excluded.note, free_disk_gb = excluded.free_disk_gb, heartbeat_at = now(),
           last_error = coalesce(excluded.last_error, w.last_error), last_error_at = coalesce(excluded.last_error_at, w.last_error_at), polled_at = coalesce(excluded.polled_at, w.polled_at)
-        returning paused, capacity`
+        returning paused, capacity, update_wanted`
       return row
+    },
+    /** Before the update and not after it, so that one that ends badly is not tried over and over. */
+    async updateTaken() {
+      await sql`update ${workers} set update_wanted = false where name = ${config.name}`
     },
     close: () => sql.end({ timeout: 5 }),
   }

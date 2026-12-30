@@ -57,6 +57,10 @@ alter table claude_worker.workers add column if not exists wanted_capacity int c
 alter table claude_worker.workers add column if not exists wanted_budget_usd numeric(10, 2) check (wanted_budget_usd >= 0);
 create index if not exists workers_name_idx on claude_worker.workers (name);
 
+-- Set it to true, and the worker finishes its jobs, gets the newest version, checks it and starts again. If that fails it goes on
+-- with the old version and says why in last_error. It can only do what its own code and settings say, see src/update.mjs.
+alter table claude_worker.workers add column if not exists update_wanted boolean not null default false;
+
 -- One row with what goes for every worker that has nothing of its own.
 create table if not exists claude_worker.settings (
   only_row boolean primary key default true check (only_row),

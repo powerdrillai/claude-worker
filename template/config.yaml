@@ -39,6 +39,11 @@ limits:
   attempts: 2
   min_free_disk_gb: 10
 
+# Also run this when an operator asks for an update in the database, after the worker itself is up to date. For example a script
+# that gets your newest tasks. It must end with an error if anything is wrong. See "Updates" in the README
+# update:
+#   command: [~/my-tasks/update.sh]
+
 # A chat group to tell when something is wrong: feishu, dingtalk or slack
 # alerts:
 #   format: feishu

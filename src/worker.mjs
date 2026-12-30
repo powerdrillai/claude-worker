@@ -17,13 +17,14 @@ import { openStorage } from './storage.mjs'
 const pause = (ms) => new Promise((r) => setTimeout(r, ms))
 export const log = (...a) => console.log(new Date().toISOString(), ...a)
 
-export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, renewMs = 45_000, troubleMs = 10 * 60_000 } = {}) {
+/** `update` gets the newest version and may fail. `onUpdated` is called once it is there and this worker has stopped, to start the new one. */
+export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, renewMs = 45_000, troubleMs = 10 * 60_000, update = null, onUpdated = () => {} } = {}) {
   const id = `${config.name}/${randomBytes(4).toString('hex')}`
   const queue = openQueue(config, id)
   const storage = openStorage(config.storage)
   const alert = openAlerts(config, log)
   const running = new Map()
-  let stopping = false, paused = false, capacity = config.concurrency, trouble = null, note = null, polledAt = 0, lastError = null, downSince = 0, freeDiskGb = null
+  let stopping = false, paused = false, capacity = config.concurrency, trouble = null, note = null, polledAt = 0, lastError = null, downSince = 0, freeDiskGb = null, updateWanted = false, updating = false
   let wake = () => {}
   const nextLook = () => new Promise((r) => { const t = setTimeout(r, pollMs); wake = () => { clearTimeout(t); r() } })
   const remember = (text) => { lastError = text.slice(0, 500) }
@@ -81,6 +82,8 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
 
   /** Why no new job should be taken now, or null. */
   async function reasonToWait() {
+    if (updating) return 'updating'
+    if (updateWanted) return 'updating once its jobs are done'
     if (paused) return 'paused by an operator'
     if (trouble && Date.now() < trouble.until) return trouble.note
     trouble = null
@@ -101,6 +104,7 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
     const set = await queue.beat({ status, active: running.size, note, freeDiskGb, lastError: error, polledAgoMs: polledAt ? Date.now() - polledAt : null })
     if (set.capacity !== capacity) log(`from now on ${set.capacity} at a time`)
     ;({ paused, capacity } = set)
+    updateWanted = set.update_wanted && !updating
     if (lastError === error) lastError = null
   }
 
@@ -118,6 +122,30 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
       }).finally(() => { running.delete(job.id); wake() })
       running.set(job.id, { done, abort })
     }
+  }
+
+  /** Goes on with the old version if anything is wrong. */
+  async function updateSelf() {
+    updating = true
+    try {
+      await queue.updateTaken()
+      updateWanted = false
+      note = 'updating'
+      await beat()
+      if (!update) throw new Error('this worker was not started by the service, so nothing would start it again')
+      log('updating')
+      await update()
+    } catch (e) {
+      log(`update failed: ${e.message}`)
+      remember(`Update failed, still on the old version: ${e.message}`)
+      alert('An update failed', `${config.name} goes on with the old version.\n${e.message.slice(0, 400)}`)
+      updating = false
+      note = null
+      return wake()
+    }
+    log('updated, starting again')
+    await stop()
+    onUpdated()
   }
 
   await fs.mkdir(path.join(config.work_dir, 'jobs'), { recursive: true, mode: 0o700 })
@@ -138,6 +166,7 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
           for (const j of await queue.abandon()) alert(`Job failed: ${j.task}`, `Job ${j.id}: the worker stopped during its last attempt`)
         }
         await takeJobs()
+        if (updateWanted && !updating && !running.size) updateSelf().catch((e) => log(`update: ${e.message}`))
       } catch (e) {
         log(`database: ${e.message}`)
         downSince ||= Date.now()
@@ -147,22 +176,21 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
     }
   })()
 
-  return {
-    id,
-    /** Running jobs go back to the queue, and the attempt does not count. */
-    async stop() {
-      if (stopping) return
-      stopping = true
-      wake()
-      log(`stopping: ${running.size} running jobs go back to the queue`)
-      const stopped = [...running.values()]
-      for (const r of stopped) r.abort.abort()
-      await beat('stopping').catch(() => {})
-      await loop
-      await Promise.race([Promise.all(stopped.map((r) => r.done)), pause(25_000)])
-      note = null
-      await beat('stopped').catch(() => {})
-      await queue.close()
-    },
+  /** Running jobs go back to the queue, and the attempt does not count. */
+  async function stop() {
+    if (stopping) return
+    stopping = true
+    wake()
+    log(`stopping: ${running.size} running jobs go back to the queue`)
+    const stopped = [...running.values()]
+    for (const r of stopped) r.abort.abort()
+    await beat('stopping').catch(() => {})
+    await loop
+    await Promise.race([Promise.all(stopped.map((r) => r.done)), pause(25_000)])
+    note = null
+    await beat('stopped').catch(() => {})
+    await queue.close()
   }
+
+  return { id, stop }
 }
