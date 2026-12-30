@@ -107,6 +107,9 @@ update claude_worker.workers set paused = true where name = 'studio-mac';
 
 -- Two jobs at the same time, without a restart. Null: back to `concurrency` in config.yaml
 update claude_worker.workers set wanted_capacity = 2 where name = 'studio-mac';
+
+-- The budget for 24 hours over all workers, from the next job on. Null: back to `limits` in config.yaml
+update claude_worker.settings set daily_budget_usd = 200, updated_at = now();
 ```
 
 `note` says why a worker takes no jobs: paused, budget used up, disk almost full, or Claude signed out. `claude-worker status` prints the same as JSON, and [`loop.md`](loop.md) is a patrol that an agent can run on a schedule.
@@ -115,7 +118,7 @@ update claude_worker.workers set wanted_capacity = 2 where name = 'studio-mac';
 
 Jobs come from strangers and run on your computer. Each layer assumes that the one before it failed:
 
-1. **Few rights in the database.** The worker's login can only claim jobs and report on them. It cannot add jobs, change what was asked for, or see any other table.
+1. **Few rights in the database.** The worker's login can only claim jobs and report on them. It cannot add jobs, change what was asked for, raise the budget, or see any other table.
 2. **Inputs are made plain.** Pictures are drawn again from their pixels in the sandbox. SVG, Office files and PDFs are not accepted.
 3. **Screening before work.** A separate Claude without tools gets every word and picture. No clear yes means no. You choose the rules, but the step cannot be turned off.
 4. **Claude can only edit files in the job's folder.** No shell, no network, no MCP servers, no secrets in its environment. A task cannot be given other tools.
@@ -125,7 +128,7 @@ Jobs come from strangers and run on your computer. Each layer assumes that the o
 
 **An API key is better for jobs from the public** (`claude.api_key`). With the sign-in of your computer, they use up the same limits as your own work, and you have to check that your plan's terms allow this use. The path of the job folder, which Claude sees, holds the name of your macOS user; set `work_dir` to a folder outside your home if that matters.
 
-**Spending** is limited for each job (`make.budget_usd`) and for 24 hours over all workers (`limits.daily_budget_usd`). Amounts are Claude Code's own estimate at list price. Jobs that are already running may go a little over the daily limit.
+**Spending** is limited for each job (`make.budget_usd`) and for 24 hours over all workers (`daily_budget_usd` in the table `settings`; while that is empty, `limits.daily_budget_usd` in `config.yaml`, 500 if not set). Amounts are Claude Code's own estimate at list price. Jobs that are already running may go a little over the daily limit.
 
 ## When something goes wrong
 

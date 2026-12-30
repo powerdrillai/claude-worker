@@ -24,6 +24,7 @@ export async function check(config) {
       try {
         await queue.sql.begin(async (sql) => {
           await sql`select id from ${queue.jobs} where status = 'queued' limit 1 for update skip locked`
+          await sql`select daily_budget_usd from ${queue.settings}`
           await sql`update ${queue.jobs} set status = status, usage = usage, updated_at = now() where false`
           await sql`insert into ${queue.workers} (id, name, version, tasks, status, capacity) values ('check', 'check', '-', '{}', 'stopped', 1)`
           throw new Undo()

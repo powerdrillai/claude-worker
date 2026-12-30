@@ -88,9 +88,9 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
       alert('Disk almost full', `${freeDiskGb} GB free, ${config.limits.min_free_disk_gb} needed. New jobs wait.`)
       return `only ${freeDiskGb} GB of disk free`
     }
-    const spent = await queue.spentToday()
-    if (spent < config.limits.daily_budget_usd) return null
-    alert('Daily budget used up', `$${spent.toFixed(2)} of $${config.limits.daily_budget_usd} in 24 hours. New jobs wait.`)
+    const { spent, budget } = await queue.money()
+    if (spent < budget) return null
+    alert('Daily budget used up', `$${spent.toFixed(2)} of $${budget} in 24 hours. New jobs wait.`)
     return 'daily budget used up'
   }
 

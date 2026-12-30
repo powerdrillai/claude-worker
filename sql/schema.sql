@@ -54,3 +54,15 @@ create table if not exists claude_worker.workers (
 -- without a restart. Jobs beyond a lower number are finished. Null: back to the settings.
 alter table claude_worker.workers add column if not exists wanted_capacity int check (wanted_capacity between 1 and 16);
 create index if not exists workers_name_idx on claude_worker.workers (name);
+
+-- One row for all workers. They read it before every job, so a change needs no restart.
+create table if not exists claude_worker.settings (
+  only_row boolean primary key default true check (only_row),
+  daily_budget_usd numeric(10, 2) check (daily_budget_usd >= 0), -- for 24 hours over all workers. Null: what each one has in config.yaml
+  updated_at timestamptz not null default now()
+);
+insert into claude_worker.settings default values on conflict do nothing;
+-- For a login that was made before this table was
+do $$ begin
+  if exists (select from pg_roles where rolname = 'claude_worker') then grant select on claude_worker.settings to claude_worker; end if;
+end $$;

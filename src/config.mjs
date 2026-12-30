@@ -103,7 +103,7 @@ export function loadConfig(folder) {
     database: (v, at) => section(v, { url: text(), schema: text('claude_worker'), only_owners: list([]) }, at),
     storage: (v, at) => section(v, { folder: text(''), endpoint: text(''), region: text('auto'), bucket: text(''), access_key_id: text(''), secret_access_key: text(''), input_prefix: text('') }, at),
     claude: (v, at) => section(v, { command: text('claude'), api_key: text('') }, at),
-    limits: (v, at) => section(v, { daily_budget_usd: number(undefined, 0, 100_000), attempts: number(2, 1, 5, true), min_free_disk_gb: number(10, 0, 10_000) }, at),
+    limits: (v, at) => section(v, { daily_budget_usd: number(500, 0, 100_000), attempts: number(2, 1, 5, true), min_free_disk_gb: number(10, 0, 10_000) }, at),
     alerts: (v, at) => v === undefined ? null : section(v, { format: oneOf('feishu', 'dingtalk', 'slack'), url: text() }, at),
     sandbox: (v, at) => section(v, { read: list([]) }, at),
   }, 'config')

@@ -6,7 +6,7 @@ export const LEASE = '3 minutes'
 
 export function openQueue(config, workerId) {
   const sql = postgres(config.database.url, { prepare: false, max: 3, idle_timeout: 30, connect_timeout: 10, onnotice: () => {} })
-  const jobs = sql(`${config.database.schema}.jobs`), workers = sql(`${config.database.schema}.workers`)
+  const jobs = sql(`${config.database.schema}.jobs`), workers = sql(`${config.database.schema}.workers`), settings = sql(`${config.database.schema}.settings`)
   const { attempts } = config.limits
   const tasks = [...config.tasks.keys()]
   const forUs = () => sql`task = any(${tasks}) ${config.database.only_owners.length ? sql`and owner = any(${config.database.only_owners})` : sql``}`
@@ -14,7 +14,7 @@ export function openQueue(config, workerId) {
   const held = (job) => sql`id = ${job.id} and worker_id = ${workerId} and attempts = ${job.attempts} and status = 'running'`
 
   return {
-    sql, jobs, workers,
+    sql, jobs, workers, settings,
     async claim() {
       const [job] = await sql`
         update ${jobs} set status = 'running', stage = 'preparing', progress = null, attempts = attempts + 1, worker_id = ${workerId},
@@ -50,8 +50,10 @@ export function openQueue(config, workerId) {
       await sql`update ${jobs} set status = 'queued', stage = null, progress = null, lease_expires_at = null, attempts = attempts - ${free ? 1 : 0},
         error_detail = ${detail}, updated_at = now() where ${held(job)}`
     },
-    async spentToday() {
-      return (await sql`select coalesce(sum(cost_usd), 0)::float8 as usd from ${jobs} where updated_at > now() - interval '1 day'`)[0].usd
+    /** What all workers spent in 24 hours, and how much they may. */
+    async money() {
+      return (await sql`select (select coalesce(sum(cost_usd), 0) from ${jobs} where updated_at > now() - interval '1 day')::float8 as spent,
+        coalesce((select daily_budget_usd from ${settings}), ${config.limits.daily_budget_usd}::float8)::float8 as budget`)[0]
     },
     /** A pause and a number of jobs set by an operator survive a restart. */
     async register() {

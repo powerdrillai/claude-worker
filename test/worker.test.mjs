@@ -261,11 +261,26 @@ test('no new jobs once the daily budget is used up', async () => {
   assert.equal((await read(id)).status, 'queued')
 })
 
+test('the budget in the database goes before the one in the settings, without a restart', async () => {
+  const s = settings({ name: 'funded' })
+  const budget = (usd) => admin`update claude_worker.settings set daily_budget_usd = ${usd}`
+  await budget(0)
+  try {
+    const id = await add(s)
+    await start(s)
+    await until('the note', async () => (await admin`select 1 from claude_worker.workers where name = 'funded' and note = 'daily budget used up'`).length)
+    assert.equal((await read(id)).status, 'queued')
+    await budget(1000)
+    assert.equal((await closed(id)).status, 'succeeded')
+  } finally { await budget(null) }
+})
+
 test('the login of the workers cannot add jobs or change what was asked for', async () => {
   const sql = postgres(`postgres://claude_worker@127.0.0.1:${port}/postgres`, { max: 1 })
   await assert.rejects(sql`insert into claude_worker.jobs (task) values ('brief')`, /permission denied/)
   await assert.rejects(sql`update claude_worker.jobs set input = '{}'`, /permission denied/)
   await assert.rejects(sql`update claude_worker.jobs set owner = 'x'`, /permission denied/)
+  await assert.rejects(sql`update claude_worker.settings set daily_budget_usd = 1`, /permission denied/)
   await assert.rejects(sql`delete from claude_worker.jobs`, /permission denied/)
   await sql.end()
 })
