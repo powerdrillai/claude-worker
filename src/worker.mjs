@@ -90,7 +90,7 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
     }
     const { spent, budget } = await queue.money()
     if (spent < budget) return null
-    alert('Daily budget used up', `$${spent.toFixed(2)} of $${budget} in 24 hours. New jobs wait.`)
+    alert('Daily budget used up', `${config.name} spent $${spent.toFixed(2)} of $${budget} in 24 hours. It takes no new jobs.`)
     return 'daily budget used up'
   }
 

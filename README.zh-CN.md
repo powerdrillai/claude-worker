@@ -97,7 +97,10 @@ update claude_worker.workers set paused = true where name = 'studio-mac';
 -- 同时做 2 个任务，不用重启。设为 null 则恢复成 config.yaml 里的 concurrency
 update claude_worker.workers set wanted_capacity = 2 where name = 'studio-mac';
 
--- 所有 worker 合计的 24 小时预算，从下一个任务起生效。设为 null 则恢复成 config.yaml 里的 limits
+-- 一台电脑 24 小时最多花多少，从下一个任务起生效。设为 null 则恢复成默认值
+update claude_worker.workers set wanted_budget_usd = 50 where name = 'studio-mac';
+
+-- 每台电脑的默认值。设为 null 则恢复成 config.yaml 里的 limits
 update claude_worker.settings set daily_budget_usd = 200, updated_at = now();
 ```
 
@@ -107,7 +110,7 @@ update claude_worker.settings set daily_budget_usd = 200, updated_at = now();
 
 任务来自陌生人，却在你的电脑上执行。每一层都假设前一层已经失守：
 
-1. **数据库权限很小**：worker 的账号只能领取任务和上报结果，不能新增任务、不能改用户的请求、不能调高预算、看不到别的表。
+1. **数据库权限很小**：worker 的账号只能领取任务和上报结果，不能新增任务、不能改用户的请求、看不到别的表。
 2. **输入先变成最简单的形式**：图片在沙箱里按像素重画。不接受 SVG、Office 文件和 PDF。
 3. **先审核再动手**：另起一个没有任何工具的 Claude，看完全部文字和图片。没有明确通过就是不通过。规则由你定，但这一步关不掉。
 4. **制作时 Claude 只能改任务文件夹里的文件**：没有命令行、网络、MCP，环境变量里没有密钥。配置里也不能给它加别的工具。
@@ -117,7 +120,7 @@ update claude_worker.settings set daily_budget_usd = 200, updated_at = now();
 
 **对外服务建议用 API Key**（`claude.api_key`）。用电脑自己的登录时，对外的任务会和你自己的工作抢同一份用量，也要确认套餐条款允许这样用。另外，Claude 能看到任务文件夹的路径，里面有 macOS 用户名；介意的话把 `work_dir` 设到主目录以外。
 
-**花费**有两道上限：单个任务（`make.budget_usd`）和所有 worker 合计的 24 小时（数据库 `settings` 表的 `daily_budget_usd`；没设时用 `config.yaml` 的 `limits.daily_budget_usd`，默认 500）。金额是 Claude Code 按官方标价估算的。已经在做的任务可能让当天略微超出上限。
+**花费**有两道上限：单个任务（`make.budget_usd`）和每台电脑的 24 小时（`workers` 表的 `wanted_budget_usd`；没设时用 `settings` 表的默认值，再没有就用 `config.yaml` 的 `limits.daily_budget_usd`，默认 500）。所有电脑合计没有上限，两台就可能花两倍。金额是 Claude Code 按官方标价估算的。已经在做的任务可能让当天略微超出上限。
 
 ## 出问题时
 

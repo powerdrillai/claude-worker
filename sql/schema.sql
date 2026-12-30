@@ -53,12 +53,14 @@ create table if not exists claude_worker.workers (
 -- Set it, and the worker does this many jobs at the same time instead of the number in its settings, within 20 seconds and
 -- without a restart. Jobs beyond a lower number are finished. Null: back to the settings.
 alter table claude_worker.workers add column if not exists wanted_capacity int check (wanted_capacity between 1 and 16);
+-- What this computer may spend in 24 hours. It looks before every job, so a change needs no restart. Null: the default in settings.
+alter table claude_worker.workers add column if not exists wanted_budget_usd numeric(10, 2) check (wanted_budget_usd >= 0);
 create index if not exists workers_name_idx on claude_worker.workers (name);
 
--- One row for all workers. They read it before every job, so a change needs no restart.
+-- One row with what goes for every worker that has nothing of its own.
 create table if not exists claude_worker.settings (
   only_row boolean primary key default true check (only_row),
-  daily_budget_usd numeric(10, 2) check (daily_budget_usd >= 0), -- for 24 hours over all workers. Null: what each one has in config.yaml
+  daily_budget_usd numeric(10, 2) check (daily_budget_usd >= 0), -- for each computer in 24 hours. Null: what it has in config.yaml
   updated_at timestamptz not null default now()
 );
 insert into claude_worker.settings default values on conflict do nothing;

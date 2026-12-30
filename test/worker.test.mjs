@@ -275,6 +275,24 @@ test('the budget in the database goes before the one in the settings, without a 
   } finally { await budget(null) }
 })
 
+test('a computer can have a budget of its own, which it keeps after a restart', async () => {
+  const s = settings({ name: 'thrifty' }), row = async () => (await admin`select note, wanted_budget_usd::float8 as budget from claude_worker.workers where name = 'thrifty' order by heartbeat_at desc limit 1`)[0]
+  const w = await start(s), first = await add(s)
+  assert.equal((await closed(first)).status, 'succeeded')
+  await admin`update claude_worker.workers set wanted_budget_usd = 0.1 where name = 'thrifty'`
+  const second = await add(s)
+  await until('the note', async () => (await row()).note === 'daily budget used up')
+  await w.stop()
+  await start(s)
+  await until('the note after a restart', async () => (await row()).note === 'daily budget used up')
+  assert.equal((await row()).budget, 0.1)
+  assert.equal((await read(second)).status, 'queued')
+  const other = settings({ name: 'spender' })
+  assert.equal((await start(other), await closed(await add(other))).status, 'succeeded')
+  await admin`update claude_worker.workers set wanted_budget_usd = 100 where name = 'thrifty'`
+  assert.equal((await closed(second)).status, 'succeeded')
+})
+
 test('the login of the workers cannot add jobs or change what was asked for', async () => {
   const sql = postgres(`postgres://claude_worker@127.0.0.1:${port}/postgres`, { max: 1 })
   await assert.rejects(sql`insert into claude_worker.jobs (task) values ('brief')`, /permission denied/)

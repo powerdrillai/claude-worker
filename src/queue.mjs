@@ -50,16 +50,16 @@ export function openQueue(config, workerId) {
       await sql`update ${jobs} set status = 'queued', stage = null, progress = null, lease_expires_at = null, attempts = attempts - ${free ? 1 : 0},
         error_detail = ${detail}, updated_at = now() where ${held(job)}`
     },
-    /** What all workers spent in 24 hours, and how much they may. */
+    /** What this computer spent in 24 hours, and how much it may. A job counts for the computer that had it last. */
     async money() {
-      return (await sql`select (select coalesce(sum(cost_usd), 0) from ${jobs} where updated_at > now() - interval '1 day')::float8 as spent,
-        coalesce((select daily_budget_usd from ${settings}), ${config.limits.daily_budget_usd}::float8)::float8 as budget`)[0]
+      return (await sql`select (select coalesce(sum(cost_usd), 0) from ${jobs} where updated_at > now() - interval '1 day' and split_part(worker_id, '/', 1) = ${config.name})::float8 as spent,
+        coalesce((select wanted_budget_usd from ${workers} where id = ${workerId}), (select daily_budget_usd from ${settings}), ${config.limits.daily_budget_usd}::float8)::float8 as budget`)[0]
     },
-    /** A pause and a number of jobs set by an operator survive a restart. */
+    /** A pause, a number of jobs and a budget set by an operator survive a restart. */
     async register() {
-      await sql`insert into ${workers} (id, name, version, tasks, status, capacity, wanted_capacity, paused)
-        select ${workerId}, ${config.name}, ${VERSION}, ${tasks}, 'running', coalesce(last.wanted_capacity, ${config.concurrency}::int), last.wanted_capacity, coalesce(last.paused, false)
-        from (select 1) as one left join (select paused, wanted_capacity from ${workers} where name = ${config.name} order by heartbeat_at desc limit 1) as last on true`
+      await sql`insert into ${workers} (id, name, version, tasks, status, capacity, wanted_capacity, wanted_budget_usd, paused)
+        select ${workerId}, ${config.name}, ${VERSION}, ${tasks}, 'running', coalesce(last.wanted_capacity, ${config.concurrency}::int), last.wanted_capacity, last.wanted_budget_usd, coalesce(last.paused, false)
+        from (select 1) as one left join (select paused, wanted_capacity, wanted_budget_usd from ${workers} where name = ${config.name} order by heartbeat_at desc limit 1) as last on true`
     },
     /** Forgets earlier starts of this computer, and computers not seen for a week. */
     async tidy() {

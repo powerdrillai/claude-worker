@@ -32,8 +32,8 @@ claude:
   # api_key: ${ANTHROPIC_API_KEY}
 
 limits:
-  # No new jobs once this much was spent in the last 24 hours, by all workers on this database together.
-  # Set it for all of them in the database, in the table settings. This is used only while that is empty
+  # No new jobs once this computer spent this much in the last 24 hours.
+  # Better set in the database: wanted_budget_usd in workers for one computer, daily_budget_usd in settings for every other
   # daily_budget_usd: 500
   # How often a job is tried before it fails
   attempts: 2

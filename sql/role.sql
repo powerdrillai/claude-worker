@@ -1,4 +1,4 @@
--- A login for the workers that can reach nothing but these tables, and cannot add jobs, change what a user asked for or raise the budget.
+-- A login for the workers that can reach nothing but these tables, and cannot add jobs or change what a user asked for.
 -- Replace the password before you run this.
 create role claude_worker login password 'CHANGE_ME';
 grant usage on schema claude_worker to claude_worker;
