@@ -52,7 +52,7 @@ test('unsafe or misspelled settings are refused', () => {
     [{ [TASK]: ['file: out/brief.md', 'file: ../../.env'] }, /must be inside the job folder/],
     [{ [TASK]: ['key: results/{id}/{random}/{name}', 'key: results/{name}'] }, /needs \{id\}/],
     [{ 'config.yaml': ['# tasks: [brief]', 'tasks: [../brief]'] }, /does not exist/],
-    [{ 'config.yaml': ['daily_budget_usd: 10', 'attempts_x: 1'] }, /attempts_x is not a setting/],
+    [{ 'config.yaml': ['daily_budget_usd: 500', 'attempts_x: 1'] }, /attempts_x is not a setting/],
     [{ 'config.yaml': ['${DATABASE_URL}', '${NOT_THERE}'] }, /needs NOT_THERE/],
     [{ 'config.yaml': ['concurrency: 1', `concurrency: 1\nsandbox: {read: [${root}]}`] }, /contains the .env/],
   ]

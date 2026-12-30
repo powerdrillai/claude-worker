@@ -33,7 +33,7 @@ claude:
 
 limits:
   # No new jobs once this much was spent in the last 24 hours, by all workers on this database together
-  daily_budget_usd: 10
+  daily_budget_usd: 500
   # How often a job is tried before it fails
   attempts: 2
   min_free_disk_gb: 10
