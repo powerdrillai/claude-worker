@@ -79,6 +79,7 @@ After you change `screen.md`, try it with requests that must pass and requests t
 [`sql/schema.sql`](sql/schema.sql) explains every column. In short:
 
 - **Your product writes** `task`, `owner`, `input`, `files` and `priority`. `files` are already in the bucket: `[{"name": "logo.png", "key": "uploads/…"}]`.
+- **It may also write** `needs_version`: only a worker whose task has at least this version takes the job. The version is the whole number at the start of the file `VERSION` in the task's folder, 0 without one. And `test = true` for jobs of your own: a worker with `tests_only` takes nothing else, which is how to try a new version on one computer first.
 - **It reads** `status`, `stage`, `progress`, and at the end `result` or `error_message`.
 - `status` goes from `queued` to `running` to one of `succeeded`, `refused` (the request was not acceptable), `failed` or `canceled`.
 - **To cancel**, set `status = 'canceled'`. The worker notices within a minute, stops and delivers nothing.
@@ -90,7 +91,7 @@ Limits for each user, prices and notifications belong in your product, before th
 
 ```sql
 -- Computers, alive or not
-select name, version, tasks, active, capacity, paused, note, free_disk_gb, last_error, last_error_at, heartbeat_at,
+select name, version, tasks, active, capacity, paused, note, free_disk_gb, local_ip, public_ip, last_error, last_error_at, heartbeat_at,
        status <> 'stopped' and heartbeat_at > now() - interval '90 seconds' as online
 from claude_worker.workers order by online desc, name;
 
@@ -104,6 +105,7 @@ where updated_at > now() - interval '1 day' group by status;
 
 -- Pause a computer: it finishes what it has and takes nothing new, even after a restart
 update claude_worker.workers set paused = true where name = 'studio-mac';
+update claude_worker.workers set tests_only = true where name = 'studio-mac';
 
 -- Two jobs at the same time, without a restart. Null: back to `concurrency` in config.yaml
 update claude_worker.workers set wanted_capacity = 2 where name = 'studio-mac';

@@ -68,6 +68,7 @@ worker 默认做这个文件夹里的所有任务。只想让某台电脑做其�
 每一列的说明见 [`sql/schema.sql`](sql/schema.sql)。简单说：
 
 - **产品写入** `task`、`owner`、`input`、`files`、`priority`。`files` 是已经传到存储桶的文件：`[{"name": "logo.png", "key": "uploads/…"}]`。
+- **还可以写** `needs_version`：任务版本不低于这个数的 worker 才会领。版本是任务文件夹里 `VERSION` 文件开头的整数，没有就是 0。自己测试用的任务写 `test = true`：设了 `tests_only` 的 worker 只领这种，适合先在一台电脑上试新版本。
 - **产品读取** `status`、`stage`、`progress`，结束后读 `result` 或 `error_message`。
 - `status`：`queued` → `running` → `succeeded`、`refused`（请求不合规）、`failed`、`canceled` 之一。
 - **取消**：把 `status` 改成 `canceled`。worker 一分钟内会停下，不交付任何东西。
@@ -79,7 +80,7 @@ worker 默认做这个文件夹里的所有任务。只想让某台电脑做其�
 
 ```sql
 -- 所有电脑，是否在线
-select name, version, tasks, active, capacity, paused, note, free_disk_gb, last_error, last_error_at, heartbeat_at,
+select name, version, tasks, active, capacity, paused, note, free_disk_gb, local_ip, public_ip, last_error, last_error_at, heartbeat_at,
        status <> 'stopped' and heartbeat_at > now() - interval '90 seconds' as online
 from claude_worker.workers order by online desc, name;
 
@@ -93,6 +94,7 @@ where updated_at > now() - interval '1 day' group by status;
 
 -- 暂停一台电脑：做完手上的，不再接新的，重启后仍然有效
 update claude_worker.workers set paused = true where name = 'studio-mac';
+update claude_worker.workers set tests_only = true where name = 'studio-mac';
 
 -- 同时做 2 个任务，不用重启。设为 null 则恢复成 config.yaml 里的 concurrency
 update claude_worker.workers set wanted_capacity = 2 where name = 'studio-mac';

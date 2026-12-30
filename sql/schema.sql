@@ -61,6 +61,19 @@ create index if not exists workers_name_idx on claude_worker.workers (name);
 -- with the old version and says why in last_error. It can only do what its own code and settings say, see src/update.mjs.
 alter table claude_worker.workers add column if not exists update_wanted boolean not null default false;
 
+-- Where the computer is. public_ip is only known with R2 as the storage, and behind a VPN or proxy it is the address of that.
+alter table claude_worker.workers add column if not exists local_ip text;
+alter table claude_worker.workers add column if not exists public_ip text;
+
+-- The version of each task on this computer, {"brief": 12}: the number in the task's file VERSION, 0 without one.
+alter table claude_worker.workers add column if not exists task_versions jsonb not null default '{}';
+-- Set it to true, and the worker only takes jobs with test = true. For trying a new version on one computer first.
+alter table claude_worker.workers add column if not exists tests_only boolean not null default false;
+-- Written by your product. Only a worker whose task has at least this version takes the job.
+alter table claude_worker.jobs add column if not exists needs_version int not null default 0;
+-- Written by your product: made for yourselves, not for a user.
+alter table claude_worker.jobs add column if not exists test boolean not null default false;
+
 -- One row with what goes for every worker that has nothing of its own.
 create table if not exists claude_worker.settings (
   only_row boolean primary key default true check (only_row),

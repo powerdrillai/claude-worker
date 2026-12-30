@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { localAddress, publicAddress } from './address.mjs'
 import { openAlerts } from './alert.mjs'
 import { WorkerTrouble } from './claude.mjs'
 import { doJob, eraseLeftovers, JobError, SORRY } from './job.mjs'
@@ -24,7 +25,7 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
   const storage = openStorage(config.storage)
   const alert = openAlerts(config, log)
   const running = new Map()
-  let stopping = false, paused = false, capacity = config.concurrency, trouble = null, note = null, polledAt = 0, lastError = null, downSince = 0, freeDiskGb = null, updateWanted = false, updating = false
+  let stopping = false, paused = false, capacity = config.concurrency, trouble = null, note = null, polledAt = 0, lastError = null, downSince = 0, freeDiskGb = null, updateWanted = false, updating = false, publicIp = null, publicIpNext = 0
   let wake = () => {}
   const nextLook = () => new Promise((r) => { const t = setTimeout(r, pollMs); wake = () => { clearTimeout(t); r() } })
   const remember = (text) => { lastError = text.slice(0, 500) }
@@ -100,8 +101,13 @@ export async function startWorker(config, { pollMs = 5_000, beatMs = 20_000, ren
   async function beat(status = 'running') {
     const disk = await fs.statfs(config.work_dir)
     freeDiskGb = Math.floor((disk.bavail * disk.bsize) / 1e9)
+    // Asked for on the side: a heartbeat does not wait for it, the next one brings it
+    if (Date.now() >= publicIpNext) {
+      publicIpNext = Date.now() + 10 * 60_000
+      publicAddress(config.storage).then((ip) => { publicIp = ip ?? publicIp })
+    }
     const error = lastError
-    const set = await queue.beat({ status, active: running.size, note, freeDiskGb, lastError: error, polledAgoMs: polledAt ? Date.now() - polledAt : null })
+    const set = await queue.beat({ status, active: running.size, note, freeDiskGb, localIp: localAddress(), publicIp, lastError: error, polledAgoMs: polledAt ? Date.now() - polledAt : null })
     if (set.capacity !== capacity) log(`from now on ${set.capacity} at a time`)
     ;({ paused, capacity } = set)
     updateWanted = set.update_wanted && !updating

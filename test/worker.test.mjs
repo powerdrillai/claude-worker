@@ -9,6 +9,7 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 import postgres from 'postgres'
 import { loadConfig, ROOT } from '../src/config.mjs'
+import { localAddress } from '../src/address.mjs'
 import { startWorker } from '../src/worker.mjs'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cw-test-')))
@@ -70,6 +71,22 @@ after(async () => {
   await admin?.end()
   execFileSync('pg_ctl', ['-D', `${root}/db`, '-m', 'immediate', 'stop'], { stdio: 'ignore' })
   fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('takes only jobs that its version of the task can do, and only tests when told so', async () => {
+  const s = settings({ name: 'versions' }), needs = (n, isTest = false) => admin`insert into claude_worker.jobs (task, owner, needs_version, test) values ('brief', ${s.owner}, ${n}, ${isTest}) returning id`.then((r) => r[0].id)
+  fs.writeFileSync(path.join(s.home, 'tasks/brief/VERSION'), '7 abc1234\n')
+  const tooNew = await needs(8), fits = await needs(7)
+  await start(s)
+  await closed(fits)
+  assert.equal((await read(tooNew)).status, 'queued')
+  assert.deepEqual((await admin`select task_versions from claude_worker.workers where name = 'versions'`)[0].task_versions, { brief: 7 })
+  await admin`update claude_worker.workers set tests_only = true where name = 'versions'`
+  const user = await needs(0), trial = await needs(0, true)
+  await closed(trial)
+  assert.equal((await read(user)).status, 'queued')
+  await admin`update claude_worker.workers set tests_only = false where name = 'versions'`
+  await closed(user)
 })
 
 test('a job is screened, made, checked and stored, and leaves nothing behind', async () => {
@@ -183,6 +200,7 @@ test('stopping puts jobs back, and the worker is shown as stopped', async () => 
   const w = await start(s)
   await until('the work to start', async () => (await read(id)).stage === 'making')
   await until('the heartbeat to show it', async () => (await admin`select active from claude_worker.workers where id = ${w.id}`)[0].active === 1)
+  assert.equal((await admin`select local_ip from claude_worker.workers where id = ${w.id}`)[0].local_ip, localAddress())
   await w.stop()
   const job = await read(id)
   assert.deepEqual([job.status, job.attempts], ['queued', 0])

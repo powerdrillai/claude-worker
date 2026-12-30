@@ -83,7 +83,13 @@ function loadTask(home, name) {
     if (!o.key.includes('{id}')) bad(`tasks/${name}.outputs: key needs {id}, or jobs would overwrite each other`)
     if (o.file.includes('*') && !o.key.includes('{name}')) bad(`tasks/${name}.outputs: key needs {name} when file has *`)
   }
-  return { name, dir, ...task }
+  return { name, dir, version: taskVersion(dir), ...task }
+}
+
+/** The whole number at the start of the file VERSION in the task's folder, or 0. Whoever installs the task writes it; it must only ever go up. */
+function taskVersion(dir) {
+  const file = path.join(dir, 'VERSION')
+  return fs.existsSync(file) ? Number(/^\s*(\d{1,9})\b/.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? 0) : 0
 }
 
 function installed(home) {
