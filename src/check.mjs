@@ -12,7 +12,7 @@ import { confined } from './sandbox.mjs'
 import { openStorage } from './storage.mjs'
 
 const run = promisify(execFile)
-const FLAGS = ['--restricted', '--strict-mcp-config', '--permission-prompts', '--max-budget-usd', '--json-schema', '--disable-slash-commands']
+const FLAGS = ['--restricted', '--strict-mcp-config', '--permission-prompts', '--max-budget-usd', '--json-schema', '--disable-slash-commands', '--allowedTools']
 class Undo extends Error {}
 
 export async function check(config) {
@@ -53,7 +53,7 @@ export async function check(config) {
       return 'no network, no home folder, no writing outside the job'
     },
     async programs() {
-      const wanted = new Set([...config.tasks.values()].flatMap((t) => [t.prepare, t.check, t.build]).filter(Boolean).map((s) => s.command[0]))
+      const wanted = new Set([...config.tasks.values()].flatMap((t) => [t.open, t.prepare, t.check, t.build]).filter(Boolean).map((s) => s.command[0]))
       for (const p of wanted) await run('/usr/bin/which', [p]).catch(() => { throw new Error(`${p} is not installed`) })
       return [...wanted].join(', ') || 'none needed'
     },

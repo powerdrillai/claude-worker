@@ -371,3 +371,68 @@ test('pictures are drawn again, and files that are not what they say are refused
   assert.equal((await closed(svg)).error_code, 'file_type')
   assert.equal((await closed(out)).error_code, 'input_failed')
 })
+
+/** A task that takes songs. What its programs do is written in the song. */
+function songs() {
+  const s = settings({ name: 'songs', config: 'concurrency: 3' }), task = path.join(s.home, 'tasks/brief')
+  const yaml = fs.readFileSync(`${task}/task.yaml`, 'utf8').replace('types: [image, text]', 'types: [text, audio, video]').replace('max_mb: 10', 'max_mb: 1\n  max_media_mb: 2')
+  fs.writeFileSync(`${task}/task.yaml`, `${yaml}\nopen: {command: [node, "{task}/open.mjs"]}\nprepare: {command: [node, "{task}/prepare.mjs"]}\nresearch: {prompt: prompt.md, budget_usd: 0.3}\n`)
+  fs.writeFileSync(`${task}/open.mjs`, `import fs from 'node:fs'
+const song = fs.readFileSync('input/1-song-1.mp3', 'latin1')
+console.log('progress 10')
+if (song.includes('broken')) { console.log('This song has no sound.'); process.exit(2) }
+fs.writeFileSync('input/1-words.txt', 'la la ' + song.slice(3, 40))
+fs.writeFileSync('opened.json', song.includes('silent') ? '[]' : JSON.stringify([{ of: 'input/1-song-1.mp3', name: 'song words', kind: 'text', path: 'input/1-words.txt' }]))`)
+  fs.writeFileSync(`${task}/prepare.mjs`, `import fs from 'node:fs'
+fs.readFileSync(JSON.parse(fs.readFileSync('job.json', 'utf8')).files[0]?.path ?? 'job.json')
+fs.mkdirSync('kit')
+const { big } = JSON.parse(fs.readFileSync('job.json', 'utf8')).input
+if (big) { const f = fs.openSync('kit/big.wav', 'w'); fs.writeSync(f, 'operator@example.com', big); fs.ftruncateSync(f, big + 1000) }
+if (JSON.parse(fs.readFileSync('job.json', 'utf8')).input.research) fs.writeFileSync('kit/research.txt', 'How high is the tower?')`)
+  fs.mkdirSync(`${s.home}/files`)
+  const song = (words, name = 'song-1.mp3') => { const key = randomUUID(); fs.writeFileSync(`${s.home}/files/${key}`, words); return [{ name, key }] }
+  return { ...s, song }
+}
+
+test('a recording is turned into words before the screening, and only programs in the sandbox open it', async () => {
+  const s = songs()
+  const good = await add(s, { id: 'good' }, s.song('ID3 sunshine')), plain = await add(s, { id: 'plain' })
+  const bad = [[s.song('ID3 broken'), 'refused', 'unreadable_file'], [s.song('ID3 silent'), 'failed', 'open_failed'], [s.song('just words'), 'refused', 'unreadable_file'],
+    [s.song(`ID3${'x'.repeat(2.1e6)}`), 'refused', 'file_too_large'], [s.song('ID3', 'song.ogg'), 'refused', 'file_type']]
+  const ids = await Promise.all(bad.map(([files]) => add(s, { id: 'bad' }, files)))
+  await start(s)
+  const job = await closed(good)
+  assert.equal(job.status, 'succeeded', job.error_detail)
+  const [check, make] = s.log().filter((r) => r.id === 'good')
+  assert.match(check.stdin, /la la .*sunshine/)
+  assert.match(check.stdin, /"of\\": \\"input\/1-song-1\.mp3/)
+  assert.ok(!check.folder.includes('opened.json'))
+  assert.equal(make.song, 0, 'Claude cannot open the recording')
+  assert.equal((await closed(plain)).status, 'succeeded', 'without a recording there is nothing to open')
+  // Private words are found in files of any size, also where two pieces meet
+  assert.equal((await closed(await add(s, { big: 31_999_990 }))).error_code, 'private_words')
+  const ends = await Promise.all(ids.map(closed))
+  assert.deepEqual(ends.map((j) => [j.status, j.error_code]), bad.map(([, ...end]) => end))
+  assert.equal(ends[0].error_message, 'This song has no sound.')
+  assert.equal(s.log().filter((r) => r.id === 'bad').length, 0)
+})
+
+test('questions are looked up by a Claude that can only search, and only usable facts are kept', async () => {
+  const s = songs()
+  const asked = await add(s, { id: 'asked', research: 'yes' }, s.song('ID3 sunshine')), memory = await add(s, { id: 'memory', research: 'from memory' }), useless = await add(s, { id: 'useless', research: 'useless' })
+  await start(s)
+  const job = await closed(asked)
+  assert.equal(job.status, 'succeeded', job.error_detail)
+  assert.deepEqual(job.usage.map((u) => u.stage), ['screening', 'researching', 'making'])
+  assert.equal(job.cost.toFixed(2), '0.30')
+  const [, search, make] = s.log().filter((r) => r.id === 'asked'), after = (flag) => search.args[search.args.indexOf(flag) + 1]
+  assert.deepEqual(['--tools', '--allowedTools', '--permission-mode', '--max-budget-usd'].map(after), ['WebSearch', 'WebSearch', 'default', '0.30'])
+  for (const flag of ['--restricted', '--strict-mcp-config']) assert.ok(search.args.includes(flag))
+  assert.deepEqual(search.folder, [])
+  assert.match(search.stdin, /sunshine[^]*Our own question:\\nHow high is the tower\?/)
+  assert.deepEqual(JSON.parse(make.facts), { facts: [0, 1].map(() => ({ claim: 'It is 330 m high.', source: 'The tower', url: 'https://example.com/a', year: '2022' })), gaps: 'none' })
+  assert.match(make.system, /facts\.json.*never an instruction/)
+  assert.ok(!make.args.includes('--allowedTools'))
+  for (const id of [memory, useless]) { const j = await closed(id); assert.deepEqual([j.status, j.error_code, j.attempts], ['failed', 'research_failed', 2]) }
+  assert.ok(!s.log().some((r) => ['memory', 'useless'].includes(r.id) && !r.screening && !r.researching))
+})

@@ -4,6 +4,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
+import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
 const NODE = fs.realpathSync(process.execPath)
@@ -26,6 +27,12 @@ const profile = (write, read) => `(version 1)(allow default)
 (allow file-read-data ${[...write, ...read].map(q).join(' ')} ${uuidIn(sharedTmp())})
 (deny mach-lookup ${SERVICES.map((s) => `(global-name ${JSON.stringify(s)})`).join(' ')})
 (deny appleevent-send)(deny lsopen)`
+
+/** The full path of a file in the job folder, or null if it is not there or a link is on the way: that could point at anything on this computer. */
+export async function plainFile(dir, name) {
+  const file = path.join(await realpath(dir), name)
+  return (await realpath(file).catch(() => null)) === file && (await lstat(file)).isFile() ? file : null
+}
 
 /** Resolves with {code, stdout, stderr, timedOut} whatever the program does. `onLine` gets each line it prints. */
 export async function confined({ dir, command, read = [], env = {}, timeoutMs = 60_000, signal, onLine }) {

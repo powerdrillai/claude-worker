@@ -9,9 +9,9 @@ Your product writes a job into a Postgres table. A worker picks it up, has it ch
 ```
 your product ──insert──▶ Postgres: jobs ◀──claim, renew, finish── worker (any number of computers)
      ▲                   Postgres: workers ◀──heartbeat, 20 s──┤
-     │                                                         ├ 1 inputs    download, draw pictures again
+     │                                                         ├ 1 inputs    download, draw pictures again, open recordings
      │                                                         ├ 2 screen    a Claude without tools says yes or no
-     │                                                         ├ 3 make      a Claude that can only edit files in one folder
+     │                                                         ├ 3 make      look up facts if asked, then a Claude that can only edit files in one folder
      │                                                         ├ 4 check     your program finds faults, Claude fixes them
      │                                                         ├ 5 build     your program, for example a renderer
      └──────────────read files──────── S3 / R2 ◀───────────────┴ 6 upload    then everything on the computer is erased
@@ -66,11 +66,22 @@ A task is a folder in `instance/tasks/`. Copy `brief`, the example, and change i
 | `task.yaml` | Files people may send, models, budget, time limits, your programs, results. Every setting is explained in the example |
 | `screen.md` | **The safety rules**: what the service is for, and when to refuse. The categories are the list `refuse` in `task.yaml` |
 | `system.md`, `prompt.md` | What Claude should do and how the result should look |
+| `research.md` | Optional: how to look things up on the web |
 | `check.mjs`, `review.md` | Optional: your program that looks at the result, and what Claude is told when it finds faults |
 
 A worker does every task in that folder. To keep a computer to some of them, list those under `tasks` in `config.yaml`. Tasks and settings are read at start, so restart the worker after a change. Jobs for tasks a worker does not do are left to other workers.
 
-**Your programs** (`prepare`, `check`, `build`) run in the sandbox with the job folder as current folder. `check` ends with code 0 when all is well, or with code 1 and a list of faults on standard output, which goes to Claude. It gets the round in `$ROUND`, starting at 1. A line `progress 40` on standard output sets `jobs.progress`. Mark a step `exclusive: true` if only one may run at a time, such as a render that needs the whole graphics card. Folders they must read besides the task folder, such as an installed browser, go under `sandbox.read` in `config.yaml`.
+**Your programs** (`open`, `prepare`, `check`, `build`) run in the sandbox with the job folder as current folder. `check` ends with code 0 when all is well, or with code 1 and a list of faults on standard output, which goes to Claude. It gets the round in `$ROUND`, starting at 1. A line `progress 40` on standard output sets `jobs.progress`. Mark a step `exclusive: true` if only one may run at a time, such as a render that needs the whole graphics card. Folders they must read besides the task folder, such as an installed browser, go under `sandbox.read` in `config.yaml`.
+
+**Audio and video** (`inputs.types: [audio, video]`, up to `max_media_mb` each) cannot be screened as they are, so such a task needs the step `open`. It runs before the screening, when a job has a recording, and turns each one into words and pictures: a transcript, a sheet of frames. It writes them into `input/` and lists them in `opened.json`:
+
+```json
+[{"of": "input/1-song.mp3", "name": "song words", "kind": "text", "path": "input/1-words.txt"}]
+```
+
+`of` is the recording's `path` in `job.json`. `kind` is `text` (.txt, .md, .csv, .tsv, .json, .srt, .vtt) or `image` (.png, .jpg, made smaller above 2000 pixels), at most 100 entries. The worker adds them to `files` in `job.json`, and the screening reads them. The job fails if a recording has no entry, or if `input/` holds a link or a new file that is not listed. To refuse a recording, end with code 2: the first line on standard output is shown to the person. Claude cannot open the recordings themselves, only your programs can.
+
+**Facts from the web** (`research`): if `prepare` leaves a question in `kit/research.txt`, a separate Claude looks it up before the work starts and the worker writes `kit/facts.json`: `{"facts": [{"claim", "source", "url", "year"}], "gaps": "…"}`, all text. Write the question in your own words, because it is taken as yours and not as the stranger's. It gets the words of the request but no pictures, and they may end up in a search. If it did not search or found no fact with a web address, the job fails and is tried again. The facts are not checked by anyone: a web page can be wrong on purpose.
 
 After you change `screen.md`, try it with requests that must pass and requests that must not.
 
@@ -134,9 +145,9 @@ The database can only ask for an update. What is fetched and run is fixed in the
 Jobs come from strangers and run on your computer. Each layer assumes that the one before it failed:
 
 1. **Few rights in the database.** The worker's login can only claim jobs and report on them. It cannot add jobs, change what was asked for, or see any other table.
-2. **Inputs are made plain.** Pictures are drawn again from their pixels in the sandbox. SVG, Office files and PDFs are not accepted.
-3. **Screening before work.** A separate Claude without tools gets every word and picture. No clear yes means no. You choose the rules, but the step cannot be turned off.
-4. **Claude can only edit files in the job's folder.** No shell, no network, no MCP servers, no secrets in its environment. A task cannot be given other tools.
+2. **Inputs are made plain.** Pictures are drawn again from their pixels in the sandbox. SVG, Office files and PDFs are not accepted. Recordings are only opened by your programs in the sandbox.
+3. **Screening before work.** A separate Claude without tools gets every word and picture, and what `open` took from recordings. No clear yes means no. You choose the rules, but the step cannot be turned off.
+4. **Claude can only edit files in the job's folder.** No shell, no network, no MCP servers, no secrets in its environment. A task cannot be given other tools. The optional `research` step is a separate Claude that can search the web, which happens at Anthropic, and nothing else: it has no files and cannot open an address from your computer. Only a short list of facts in a fixed form comes back, so a harmful web page can at worst make the facts wrong.
 5. **Your programs run in a sandbox**: no network, no reading of home folders, no writing outside the job, no keychain, no starting other apps.
 6. **Claude does not learn whose account it runs on.** Claude Code normally tells every run the account's email address. Runs here get a home folder where the account's details lack it. Results are searched for it all the same, and links are never followed.
 7. **Everything is erased** afterwards: the job folder and Claude's transcript.

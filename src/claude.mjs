@@ -13,9 +13,11 @@ export class WorkerTrouble extends Error {}
 
 /** `content` replaces `prompt` when pictures go with it. `schema` fixes the form of the answer, returned as `data`. */
 export function runClaude({ config, dir, system, prompt, content, schema, tools, model, effort = 'medium', resume, budgetUsd, timeoutMs, signal }) {
+  // Without an explicit yes a search is turned down, and Claude then answers from memory
+  const search = tools.includes('WebSearch')
   const args = [
     '-p', '--restricted', '--strict-mcp-config', '--disable-slash-commands', '--tools', tools.join(','),
-    '--permission-mode', tools.length ? 'acceptEdits' : 'default', '--permission-prompts', 'none',
+    '--permission-mode', tools.length && !search ? 'acceptEdits' : 'default', '--permission-prompts', 'none', ...(search ? ['--allowedTools', 'WebSearch'] : []),
     '--model', model, '--effort', effort, '--max-budget-usd', budgetUsd.toFixed(2), '--system-prompt', system,
     '--output-format', 'stream-json', '--verbose', ...(resume ? ['--resume', resume] : []),
     ...(content ? ['--input-format', 'stream-json'] : []), ...(schema ? ['--json-schema', JSON.stringify(schema)] : []),
@@ -59,7 +61,7 @@ export function runClaude({ config, dir, system, prompt, content, schema, tools,
       const ok = !!result && !result.is_error && result.subtype === 'success' && !timedOut
       resolve({
         ok, declined, reason: ok ? null : timedOut ? 'timeout' : !result ? `no result, exit ${code}: ${errors.trim().slice(-300)}` : result.subtype !== 'success' ? result.subtype : said,
-        sessionId: result?.session_id, data: result?.structured_output,
+        sessionId: result?.session_id, data: result?.structured_output, searches: sum('webSearchRequests'),
         usage: {
           costUsd: result?.total_cost_usd || 0, models: usage.map(([m]) => m), turns: result?.num_turns || 0, seconds: Math.round((result?.duration_ms || 0) / 1000),
           input: sum('inputTokens'), output: sum('outputTokens'), cacheRead: sum('cacheReadInputTokens'), cacheWrite: sum('cacheCreationInputTokens'),

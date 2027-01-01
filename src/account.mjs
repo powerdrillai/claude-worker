@@ -47,6 +47,7 @@ export function namesAccount(text, email = account().emailAddress) {
 /** True when the transcripts of a job show that Claude Code gave the email after all. */
 export function toldTheEmail(jobDir) {
   const { emailAddress } = account()
+  if (!fs.existsSync(jobDir)) return false
   const dir = path.join(os.homedir(), '.claude/projects', fs.realpathSync(jobDir).replace(/[^A-Za-z0-9]/g, '-'))
   if (!emailAddress || !fs.existsSync(dir)) return false
   return fs.readdirSync(dir).some((f) => f.endsWith('.jsonl') && fs.readFileSync(path.join(dir, f), 'utf8').includes(`The user's email address is ${emailAddress}`))

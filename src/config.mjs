@@ -47,7 +47,10 @@ const yaml = (file) => { try { return parse(fs.readFileSync(file, 'utf8')) } cat
 
 // Nothing that runs code or reaches the network may ever be offered to a job. See "Safety" in the README.
 const SAFE_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep']
+const INPUTS = ['image', 'text', 'audio', 'video']
 const EFFORTS = ['medium', 'low', 'high', 'xhigh', 'max']
+
+const outside = (file) => path.isAbsolute(file) || file.split('/').includes('..')
 
 function loadTask(home, name) {
   const dir = path.join(home, 'tasks', name)
@@ -62,9 +65,12 @@ function loadTask(home, name) {
   const step = (minutes, more = {}) => (v, at) => v === undefined ? null : section(v, {
     command, timeout_minutes: number(minutes, 0.1, 600), exclusive: flag(false), ...more }, at)
   const task = section(yaml(file), {
-    inputs: (v, at) => section(v, { types: list(['image', 'text']), max_files: number(10, 0, 30, true), max_mb: number(20, 0.1, 100) }, at),
+    inputs: (v, at) => section(v, { types: list(['image', 'text']), max_files: number(10, 0, 30, true), max_mb: number(20, 0.1, 100), max_media_mb: number(50, 0.1, 4096) }, at),
+    open: step(30),
     screen: (v, at) => section(v, { prompt: prompt('screen.md'), model: text('claude-sonnet-5-6'), refuse: list(), alert: list([]) }, at),
     prepare: step(5),
+    research: (v, at) => v === undefined ? null : section(v, {
+      prompt: prompt('research.md'), when: text('kit/research.txt'), model: text('claude-sonnet-5-6'), budget_usd: number(0.5, 0.05, 50), timeout_minutes: number(10, 1, 60) }, at),
     make: (v, at) => section(v, {
       system: prompt('system.md'), prompt: prompt('prompt.md'), model: text('claude-opus-5-6'), effort: oneOf(...EFFORTS), tools: list(SAFE_TOOLS),
       budget_usd: number(undefined, 0.05, 500), timeout_minutes: number(40, 1, 600) }, at),
@@ -74,12 +80,15 @@ function loadTask(home, name) {
       file: text(), type: text(), required: flag(true), max_mb: number(100, 0.001, 2000), key: text('results/{id}/{random}/{name}') }, `${at}[${i}]`)) : bad(`${at} must list at least one file`),
     data: text(''),
   }, `tasks/${name}`)
-  for (const t of task.inputs.types) if (!['image', 'text'].includes(t)) bad(`tasks/${name}.inputs.types: only image and text are supported`)
+  for (const t of task.inputs.types) if (!INPUTS.includes(t)) bad(`tasks/${name}.inputs.types: only ${INPUTS.join(', ')} are supported`)
+  // Nobody can screen a recording as it is
+  if (!task.open && task.inputs.types.some((t) => ['audio', 'video'].includes(t))) bad(`tasks/${name}: audio and video need the step open, which turns them into words and pictures for the screening`)
+  if (task.research && outside(task.research.when)) bad(`tasks/${name}.research.when must be a file inside the job folder`)
   for (const t of task.make.tools) if (!SAFE_TOOLS.includes(t)) bad(`tasks/${name}.make.tools: ${t} is not allowed. Jobs come from strangers, so only ${SAFE_TOOLS.join(', ')} can be used`)
   if (!task.screen.refuse.length || task.screen.refuse.includes('ok')) bad(`tasks/${name}.screen.refuse must list the reasons to refuse, without "ok"`)
   for (const a of task.screen.alert) if (!task.screen.refuse.includes(a)) bad(`tasks/${name}.screen.alert: ${a} is not in refuse`)
   for (const o of task.outputs) {
-    if (path.isAbsolute(o.file) || o.file.split('/').includes('..') || path.dirname(o.file).includes('*')) bad(`tasks/${name}.outputs: ${o.file} must be inside the job folder, with * only in the file name`)
+    if (outside(o.file) || path.dirname(o.file).includes('*')) bad(`tasks/${name}.outputs: ${o.file} must be inside the job folder, with * only in the file name`)
     if (!o.key.includes('{id}')) bad(`tasks/${name}.outputs: key needs {id}, or jobs would overwrite each other`)
     if (o.file.includes('*') && !o.key.includes('{name}')) bad(`tasks/${name}.outputs: key needs {name} when file has *`)
   }

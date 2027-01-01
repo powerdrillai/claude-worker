@@ -1,10 +1,17 @@
 # An example: turns someone's notes into a one-page brief. Copy this folder to make a task of your own.
 
 # What people may send along. image: png, jpg, webp, gif. text: txt, md, csv, tsv, json, srt, vtt.
+# audio: mp3, m4a, aac, wav, flac. video: mp4, m4v, mov, webm. Both need the step open, below.
 inputs:
   types: [image, text]
   max_files: 5
   max_mb: 10
+  # max_media_mb: 50   # for each audio or video file, at most 4096
+
+# Needed for audio and video: your own program turns them into words and pictures before the screening. See the README.
+# open:
+#   command: [node, "{task}/open.mjs"]
+#   timeout_minutes: 30
 
 # Read by a separate Claude without any tools, before anything else happens. The rules are in screen.md.
 # "ok" always exists; list the reasons to refuse. For those under alert, your team is told too.
@@ -14,13 +21,22 @@ screen:
   refuse: [off_topic, harms_computer, manipulation, illegal, deception]
   alert: [harms_computer, manipulation]
 
+# Optional: facts from the web. If your prepare program writes the file under `when`, with a question in your own words, a separate
+# Claude that can only search answers it in kit/facts.json.
+# research:
+#   prompt: research.md
+#   when: kit/research.txt
+#   model: claude-sonnet-5-6
+#   budget_usd: 0.5      # part of make.budget_usd
+#   timeout_minutes: 10
+
 # The work itself
 make:
   system: system.md
   prompt: prompt.md
   model: claude-opus-5-6
   effort: medium
-  budget_usd: 1        # for all Claude runs of one job, the screening included
+  budget_usd: 1        # for all Claude runs of one job, the screening and the research included
   timeout_minutes: 10
 
 # Optional: your own program looks at the result. Code 0 means good. Code 1 with text sends that text to Claude to fix.
