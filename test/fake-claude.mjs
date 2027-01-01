@@ -29,6 +29,7 @@ if (screening) {
 const fixing = args.includes('--resume')
 if (input.make === 'a moment') await new Promise((r) => setTimeout(r, 1200))
 if (input.make === 'slow') { setTimeout(() => {}, 60_000) } else {
+  if (input.make === 'too long') answer({ is_error: true, terminal_reason: 'api_error', api_error_status: null, result: "API Error: Claude's response exceeded the 128000 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable." })
   if (input.make === 'poor' && fixing) answer({ is_error: true, subtype: 'error_max_budget_usd' })
   if (input.make === 'refuse') fs.writeFileSync('refused.json', '{"message":"No, thank you."}')
   else if (input.write64) write(`# Title\n\n${Buffer.from(input.write64, 'base64')}`)

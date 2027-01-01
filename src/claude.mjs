@@ -21,7 +21,8 @@ export function runClaude({ config, dir, system, prompt, content, schema, tools,
     ...(content ? ['--input-format', 'stream-json'] : []), ...(schema ? ['--json-schema', JSON.stringify(schema)] : []),
   ]
   const env = Object.fromEntries(['PATH', 'USER', 'TMPDIR'].map((k) => [k, process.env[k]]).filter(([, v]) => v))
-  Object.assign(env, { LANG: 'en_US.UTF-8' }, privateHome(config))
+  // Claude Code stops an answer at 32000 tokens by itself, too few for a long file. It lowers this to what the model can do.
+  Object.assign(env, { LANG: 'en_US.UTF-8', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '128000' }, privateHome(config))
   if (config.claude.api_key) env.ANTHROPIC_API_KEY = config.claude.api_key
 
   return new Promise((resolve, reject) => {
@@ -49,8 +50,10 @@ export function runClaude({ config, dir, system, prompt, content, schema, tools,
       const said = String(result?.result || '').slice(0, 500)
       // The model's own safeguards stopped it: a refusal, not a fault to try again
       const declined = !!result?.is_error && /anthropic\.com\/legal\/aup/.test(said)
+      // Claude Code calls this an API error too, but it is the job that asked for too long an answer
+      const tooLong = /exceeded the \d+ output token maximum/.test(said)
       // Signed out, over a usage limit, or no connection. 400, 413 and 422 are about what was sent, so those are the job's own.
-      if (result?.terminal_reason === 'api_error' && !declined && ![400, 413, 422].includes(result.api_error_status)) return reject(new WorkerTrouble(`Claude: ${said}`))
+      if (result?.terminal_reason === 'api_error' && !declined && !tooLong && ![400, 413, 422].includes(result.api_error_status)) return reject(new WorkerTrouble(`Claude: ${said}`))
       const usage = Object.entries(result?.modelUsage || {})
       const sum = (key) => usage.reduce((n, [, u]) => n + (u[key] || 0), 0)
       const ok = !!result && !result.is_error && result.subtype === 'success' && !timedOut

@@ -111,7 +111,7 @@ test('a job is screened, made, checked and stored, and leaves nothing behind', a
   assert.equal(make.args[make.args.indexOf('--tools') + 1], 'Read,Write,Edit,Glob,Grep')
   for (const run of [check, make]) {
     for (const flag of ['--restricted', '--strict-mcp-config', '--disable-slash-commands', '--permission-mode', '--permission-prompts']) assert.ok(run.args.includes(flag), flag)
-    assert.deepEqual(run.env.filter((k) => !['HOME', 'PATH', 'USER', 'TMPDIR', 'LANG', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'].includes(k) && !k.startsWith('__CF')), [])
+    assert.deepEqual(run.env.filter((k) => !['HOME', 'PATH', 'USER', 'TMPDIR', 'LANG', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'].includes(k) && !k.startsWith('__CF')), [])
     assert.equal(run.account.accountUuid, 'u1')
     assert.ok(!/operator/i.test(JSON.stringify(run.account)), 'the account is never shown to Claude')
     assert.ok(!JSON.stringify(run).includes(s.owner), 'the owner is never shown to Claude')
@@ -181,6 +181,18 @@ test('when Claude is signed out, jobs wait and lose no attempt', async () => {
   assert.match(w.note, /Not logged in/)
   assert.match(w.last_error, /Not logged in/)
   for (const j of [await read(id), await read(other)]) assert.deepEqual([j.status, j.attempts], ['queued', 0])
+})
+
+test('an answer that is too long is the fault of its job: it counts, costs, and holds up no other', async () => {
+  const s = settings({ name: 'too-long' })
+  const id = await add(s, { make: 'too long' }), other = await add(s)
+  await start(s)
+  const job = await closed(id)
+  assert.deepEqual([job.status, job.error_code, job.attempts], ['failed', 'making_failed', 2])
+  assert.match(job.error_detail, /output token maximum/)
+  assert.equal(job.cost, 0.4)
+  assert.equal((await closed(other)).status, 'succeeded')
+  assert.equal((await admin`select note from claude_worker.workers where name = 'too-long'`)[0].note, null)
 })
 
 test('a canceled job stops and delivers nothing', async () => {
